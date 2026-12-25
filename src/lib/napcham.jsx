@@ -22,6 +22,14 @@ export const taiChart=()=>_chart||(_chart=import('chart.js/auto').then(m=>m.defa
   throw loiTai(goc);
 }));
 
+// ── Nạp một-promise: dùng chung cho mọi lần gọi; lỗi thì KHÔNG nhớ, lần sau thử lại ──
+export const motPromise=(nap)=>{
+  let p=null;
+  return()=>p||(p=nap().catch(goc=>{p=null;throw loiTai(goc);}));
+};
+// klinecharts chỉ nạp khi tab Biểu đồ Kỹ thuật dựng (chạm `window` ngay lúc import)
+export const taiKLine=motPromise(()=>import('klinecharts'));
+
 // ── Lớp dữ liệu EastMoney chỉ nạp cùng tab Biểu đồ Kỹ thuật ──
 // App đặt URL Apps Script từ lúc khởi động: nhớ lại ở đây, trao cho eastmoney.js
 // ngay khi nó tải xong — trước khi tab được render nên trước mọi lần gọi mạng.

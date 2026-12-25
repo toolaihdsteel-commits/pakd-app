@@ -4,6 +4,7 @@ import {KHUNG_TG,MA_NHOM,khungTuPeriod,layGiaHienTai,layNen,timKhung,timMa,trang
 import {CONG_CU,KIEU_VE,OVERLAY_GANN,demVe,khoiPhucVe,luuVe,xoaHet} from '../lib/vekythuat';
 import {CHI_BAO_SMM,KHUNG_CO_SMM,NGUON,VAT_TQ,dungTraCuu,taoTraSMM,vungCoSMM} from '../lib/lopphu';
 import {doCuGia,locPhienSMM,ngayGiaSMM,nhanNgay} from '../lib/giathitruong';
+import {taiKLine} from '../lib/napcham';
 import {BO_MA,CHI_BAO_ICHIMOKU,DICH_ICHIMOKU,apChiBao,docChiBao,luuChiBao} from '../lib/chibao';
 
 // ═══ TAB 📊 BIỂU ĐỒ KỸ THUẬT — nến nhôm SHFE (GĐ2) ═══
@@ -17,7 +18,7 @@ const NHAN_NGUON={mang:'trực tiếp',ram:'nhớ tạm',phien:'phiên trước'
 // Nếu dọn bằng import() (bất đồng bộ) thì lần mount sau đã kịp tạo chart mới
 // trước khi chart cũ bị hủy → thừa pane chỉ báo, rò rỉ instance.
 let _kc=null;
-const napKLine=async()=>(_kc||(_kc=await import('klinecharts')));
+const napKLine=async()=>(_kc||(_kc=await taiKLine()));
 
 let _daDangKy=false;   // registerIndicator/registerOverlay là toàn cục, chỉ đăng ký 1 lần
 
@@ -26,6 +27,7 @@ export const EastMoneyChart=({marketData=[],bg1,bg2,border2})=>{
   const [khungK,setKhungK]=useState('101');
   const [dangTai,setDangTai]=useState(true);
   const [loi,setLoi]=useState(null);
+  const [loiNap,setLoiNap]=useState(null);   // không tải được tệp klinecharts
   const [canhBao,setCanhBao]=useState(null);
   const [nguon,setNguon]=useState(null);
   const [soNen,setSoNen]=useState(0);
@@ -109,7 +111,8 @@ export const EastMoneyChart=({marketData=[],bg1,bg2,border2})=>{
   useEffect(()=>{
     let huy=false,chart=null;
     (async()=>{
-      const kc=await napKLine();
+      let kc;
+      try{ kc=await napKLine(); }catch(e){ if(!huy) setLoiNap(e); return; }
       const {init,dispose,registerIndicator,registerOverlay}=kc;
       // series:'price' -> chỉ báo dùng CHUNG thang giá với nến, không cần trục phụ.
       // Ichimoku + quạt Gann là template thuần trong lib/, chỉ đăng ký ở đây
@@ -393,6 +396,9 @@ export const EastMoneyChart=({marketData=[],bg1,bg2,border2})=>{
     const id=setInterval(()=>{ if(trangThaiPhien().mo) doc(); else setPhien(trangThaiPhien()); },30000);
     return()=>{dung=true;clearInterval(id);};
   },[ma]);
+
+  // Ném lúc render để ranh giới chunk của KhungTab hiện nút tải lại (sau mọi hook)
+  if(loiNap) throw loiNap;
 
   const hang=marketData[0]||null;
   const mauTD=gia?.thayDoi>0?'#16a34a':gia?.thayDoi<0?'#dc2626':'#64748b';

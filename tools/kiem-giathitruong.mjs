@@ -172,5 +172,18 @@ console.log('── Gộp lời gọi tải giá ──');
   ok('lời gọi khoá cũ xong muộn không đè khoá mới', await goi('y') === 'y#10' && so === 10);
 }
 
+console.log('── Nạp chunk một-promise ──');
+{
+  const { motPromise } = await import('../src/lib/napcham.jsx');
+  let so = 0, loiKe = true;
+  const nap = motPromise?.(async () => { so++; if (loiKe) throw new Error('404'); return { so }; });
+  const e = await nap?.().catch((x) => x);
+  ok('lỗi → ném lỗi đánh dấu laLoiChunk (ranh giới chunk bắt được)', e?.laLoiChunk === true && /404/.test(e.message));
+  loiKe = false;
+  const a = nap?.(), b = nap?.();
+  ok('không nhớ promise hỏng → lần sau nạp lại', (await a)?.so === 2);
+  ok('  …đang nạp / đã xong thì dùng chung, không nạp lại', !!a && a === b && nap() === a && so === 2);
+}
+
 console.log(hong ? `\n${hong} phép kiểm SAI` : '\nToàn bộ phép kiểm ĐÚNG');
 process.exit(hong ? 1 : 0);
