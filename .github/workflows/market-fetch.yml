@@ -111,38 +111,25 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    # Lệnh day đẩy đè cả nhánh — hai lượt chồng nhau là mất nến của nhau.
+    concurrency:
+      group: chup-nen
+      cancel-in-progress: false
     steps:
-      # BUOC MO KHOA: bot github-actions[bot] KHONG the them vao Bypass list cua
-      # ruleset (repo ca nhan chi cho Roles/Deploy keys). Cach kha thi duy nhat:
-      # push bang PAT cua chu repo -> nguoi day la admin -> khop muc bypass
-      # "Repository admin" da them. Tao secret ten PUSH_NEN (fine-grained PAT,
-      # Contents: Read and write, chi repo nay). Chua co secret thi fallback
-      # github.token — luc do push se bi ruleset chan nhu cu.
+      # KHÔNG push vào main nữa. main có ruleset bắt qua pull request nên trước
+      # đây phải mượn mã PAT cá nhân; mã hết hạn 21/09/2026 làm mọi lượt đỏ suốt
+      # 3 tháng, ảnh nến đứng im. Push vào main bằng PAT còn kích hoạt deploy lại
+      # cả app mỗi lượt. Nay ảnh nến nằm ở nhánh market-data (luôn đúng 1 commit),
+      # đẩy bằng token mặc định — không có gì để hết hạn.
+      # Ai đọc nhánh này: taiTinh trong src/lib/eastmoney.js. Đổi tên nhánh thì
+      # phải đổi cả ở đó (tools/kiem-nhanhnen.mjs khoá việc này).
       - uses: actions/checkout@v4
-        with:
-          token: ${{ secrets.PUSH_NEN || github.token }}
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Nạp ảnh nến đã có từ nhánh market-data
+        run: node tools/nhanh-nen.mjs nap
       - name: Chụp nến
         run: node tools/chup-nen.mjs
-      - name: Commit nếu có thay đổi
-        run: |
-          git config user.name  "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add public/market/
-          if git diff --cached --quiet; then
-            echo "Không có nến mới — bỏ qua."
-          else
-            git commit -m "chore(market): cập nhật ảnh chụp nến EastMoney"
-            if git push; then
-              echo "Đã cập nhật ảnh chụp nến lên main."
-            else
-              echo "::error::Luật bảo vệ nhánh đang chặn ghi vào main — ảnh chụp nến vừa lấy được đã BỊ BỎ."
-              echo "::error::Cần secret PUSH_NEN: tạo fine-grained PAT (Contents: Read and write, chỉ repo này)"
-              echo "::error::tại Settings cá nhân → Developer settings → Fine-grained tokens, rồi lưu vào"
-              echo "::error::repo Settings → Secrets and variables → Actions → New repository secret, tên PUSH_NEN."
-              echo "::error::Kèm điều kiện: ruleset main phải có Repository admin trong Bypass list (đã thêm 22/08)."
-              exit 1
-            fi
-          fi
+      - name: Đẩy ảnh nến lên nhánh market-data
+        run: node tools/nhanh-nen.mjs day

@@ -12,7 +12,7 @@
 //   1. Nhớ tạm trong RAM (đổi khung/quay lại tab không gọi lại mạng)
 //   2. sessionStorage (F5 vẫn còn, sống qua lần tải lại trang)
 //   3. Gọi mạng: timeout 8 s → thử lại 3 lần, backoff 0,8s · 1,6s · 3,2s + nhiễu
-//   4. File JSON tĩnh trong public/market/ (do GitHub Actions cập nhật)
+//   4. Ảnh chụp tĩnh: nhánh market-data (GitHub Actions cập nhật) / public/market/
 // EastMoney chặn theo IP khi bị gọi dồn — cả phòng cùng mở app là dính. Lớp 4
 // đảm bảo biểu đồ KHÔNG BAO GIỜ trắng, chỉ mất phần realtime.
 // ═══════════════════════════════════════════════════════════════════════════
@@ -402,10 +402,24 @@ async function taiTrongNgay(ma, signal) {
   return { ten: d.name || ma, nen, kieu: 'trongNgay' };
 }
 
-// ─── Nguồn 3: lưới an toàn — JSON tĩnh trong public/market/ ───────────────
-async function taiTinh(ma, khungK) {
-  const goc = (typeof import.meta !== 'undefined' && import.meta.env?.BASE_URL) || '/';
-  const r = await fetch(`${goc}market/${ma}_${khungK}.json`, { cache: 'no-cache' });
+// ─── Nguồn 3: lưới an toàn — ảnh chụp tĩnh, HAI bản ───────────────────────
+//   a) nhánh market-data: job chup-nen cập nhật hằng ngày (tools/nhanh-nen.mjs)
+//   b) public/market/ kèm theo app: chỉ mới tới lần gộp mã gần nhất, lớp lùi cuối
+export const NGUON_ANH_TINH = 'https://raw.githubusercontent.com/toolaihdsteel-commits/pakd-app/market-data/';
+const NGAY_MS = 86400000;
+
+/** Ảnh chụp ngày `capNhat` ('YYYY-MM-DD', UTC) đã cũ mấy ngày; null nếu chuỗi sai. */
+export function soNgayCu(capNhat, bayGio = Date.now()) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(capNhat || '')) return null;
+  const moc = Date.parse(`${capNhat}T00:00:00Z`);
+  // Ngày không có thật (31/02) bị JS tự đẩy sang tháng sau → coi là sai
+  if (!Number.isFinite(moc) || new Date(moc).toISOString().slice(0, 10) !== capNhat) return null;
+  return Math.floor(bayGio / NGAY_MS) - moc / NGAY_MS;
+}
+
+async function taiMotAnh(goc, ma, khungK) {
+  const r = await fetch(`${goc}market/${ma}_${khungK}.json`,
+    { cache: 'no-cache', signal: globalThis.AbortSignal?.timeout?.(8000) });
   if (!r.ok) throw new Error('Chưa có ảnh chụp tĩnh');
   const g = await r.json();
   if (!g?.nen?.length) throw new Error('Ảnh chụp tĩnh rỗng');
@@ -413,6 +427,20 @@ async function taiTinh(ma, khungK) {
   // phải soi kỹ nhất. Thà báo "chưa có ảnh chụp" còn hơn vẽ ra giá sai.
   const q = locNenHopLe(g.nen, { lo: timMa(ma).lo, ten: 'ảnh chụp tĩnh' });
   return { ...g, nen: q.nen, kieu: khungK === 'trends' ? 'trongNgay' : 'nen' };
+}
+
+async function taiTinh(ma, khungK) {
+  const goc = (typeof import.meta !== 'undefined' && import.meta.env?.BASE_URL) || '/';
+  const [nhanh, kemApp] = await Promise.allSettled(
+    [NGUON_ANH_TINH, goc].map((g) => taiMotAnh(g, ma, khungK)));
+  if (nhanh.status === 'rejected') {
+    if (kemApp.status === 'rejected') throw kemApp.reason;
+    return kemApp.value;
+  }
+  if (kemApp.status === 'rejected') return nhanh.value;
+  // Chỉ lấy bản kèm app khi CHẮC CHẮN nó mới hơn (cả hai đều ghi ngày hợp lệ)
+  const cuNhanh = soNgayCu(nhanh.value.capNhat), cuApp = soNgayCu(kemApp.value.capNhat);
+  return cuNhanh != null && cuApp != null && cuApp < cuNhanh ? kemApp.value : nhanh.value;
 }
 
 // ─── Nguồn 4: nến phút qua PROXY APPS SCRIPT (dữ liệu gốc Sina Finance) ───
@@ -518,8 +546,10 @@ export async function layNen(ma, khungK, { signal, boQuaCache = false } = {}) {
     let loiTinh = '';
     try {
       const t = await taiTinh(ma, khungK);
+      const cu = soNgayCu(t.capNhat);
       return { ...t, nguon: 'tinh',
-        canhBao: `${viSao} — đang dùng ảnh chụp tĩnh${t.capNhat ? ' ngày ' + t.capNhat : ''}.` };
+        canhBao: `${viSao} — đang dùng ảnh chụp tĩnh${t.capNhat ? ' ngày ' + t.capNhat : ''}`
+          + `${cu >= 3 ? ` (đã cũ ${cu} ngày)` : ''}.` };
     } catch (e2) { loiTinh = e2.message; }
     throw new Error(
       `${viSao}, và khung này chưa có ảnh chụp tĩnh để lùi về (${loiTinh}). `

@@ -7,7 +7,8 @@ name: Kiểm chứng mã nguồn
 
 on:
   push:
-    branches-ignore: [main]
+    # market-data chỉ chứa ảnh nến, không có package.json → chạy là đỏ oan.
+    branches-ignore: [main, market-data]
   pull_request:
     branches: [main]
   workflow_dispatch:

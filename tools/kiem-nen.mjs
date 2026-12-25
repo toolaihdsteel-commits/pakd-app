@@ -129,6 +129,67 @@ ok('Không đốt request EastMoney nào cho khung này', soLanGoiMang === 0, `$
 ok('Cảnh báo gọi đúng tên nguồn Sina/Apps Script', /Sina|Apps Script/.test(g7.canhBao || ''), g7.canhBao);
 ok('Không còn dữ liệu 11 triệu', g7.nen.every((n) => n.close < 100000));
 
+// ═══ 6b. Ảnh chụp tĩnh có HAI bản: nhánh market-data và bản kèm app (25/12) ══
+// Ảnh nến tươi nằm ở nhánh market-data (raw.githubusercontent.com); bản kèm
+// app trong public/market/ là lớp lùi cuối. Bản nào mới hơn VÀ lành thì dùng.
+console.log('\n── Ảnh chụp tĩnh: nhánh dữ liệu và bản kèm app ──');
+{
+  const { soNgayCu } = await import('../src/lib/eastmoney.js');
+  const fetchCu = globalThis.fetch;
+  const anhThat = JSON.parse(fs.readFileSync(path.join(RA, 'alm_60.json'), 'utf8'));
+  const ngayTruoc = (n) => new Date(Date.now() - n * 86400000).toISOString().slice(0, 10);
+  const anh = (capNhat, sua = {}) => ({ ...anhThat, capNhat, ...sua });
+  // nhanh / kemApp: gói JSON, null = 404, Error = ném lỗi mạng
+  const thuHaiBan = async (nhanh, kemApp) => {
+    const tra = (g) => {
+      if (g instanceof Error) throw g;
+      return g ? { ok: true, json: async () => structuredClone(g) } : { ok: false, status: 404 };
+    };
+    globalThis.fetch = async (u) => tra(
+      new URL(String(u), 'http://app.test').host === 'raw.githubusercontent.com' ? nhanh : kemApp);
+    return layNen('alm', '60', { boQuaCache: true })
+      .catch((e) => ({ loi: e.message, canhBao: e.message, nen: [] }));
+  };
+  const dungNgay = (g, d) => g.nguon === 'tinh' && (g.canhBao || '').includes(`ngày ${d}`);
+
+  const a1 = await thuHaiBan(anh(ngayTruoc(1)), anh(ngayTruoc(50)));
+  ok('Nhánh dữ liệu mới hơn → dùng bản nhánh dữ liệu', dungNgay(a1, ngayTruoc(1)), a1.canhBao);
+  ok('  …giữ đúng hình dạng gói cũ', a1.kieu === 'nen' && a1.nen.length === anhThat.nen.length && a1.ten === anhThat.ten);
+  const a2 = await thuHaiBan(null, anh(ngayTruoc(2)));
+  ok('Nhánh dữ liệu 404 → vẫn có bản kèm app', dungNgay(a2, ngayTruoc(2)), a2.canhBao);
+  const a3 = await thuHaiBan(new TypeError('Failed to fetch'), anh(ngayTruoc(2)));
+  ok('Nhánh dữ liệu lỗi mạng → vẫn có bản kèm app', dungNgay(a3, ngayTruoc(2)), a3.canhBao);
+  // Đúng dạng hỏng 21/08: giá ×500, volume/turnover vẫn đúng. Ảnh Sina ghi
+  // turnover = 0 nên phải dựng lại turnover thì bộ kiểm mới có mốc để so.
+  const nenHong = anhThat.nen.map((n) => ({ ...n, turnover: n.close * n.volume * 5,
+    open: 11865139, high: 11865395, low: 11865037, close: 11865139 }));
+  const a4 = await thuHaiBan(anh(ngayTruoc(0), { nen: nenHong }), anh(ngayTruoc(2)));
+  ok('Nhánh dữ liệu sai thang giá → bị loại, dùng bản kèm app',
+     dungNgay(a4, ngayTruoc(2)) && a4.nen.every((n) => n.close < 100000), a4.canhBao);
+  const a5 = await thuHaiBan(anh(ngayTruoc(9)), anh(ngayTruoc(1)));
+  ok('Bản kèm app mới hơn → dùng bản kèm app', dungNgay(a5, ngayTruoc(1)), a5.canhBao);
+  const a6 = await thuHaiBan(anh(ngayTruoc(1), { ten: 'nhanh' }), anh(ngayTruoc(1), { ten: 'kem-app' }));
+  ok('Hai bản cùng ngày → ưu tiên nhánh dữ liệu', a6.ten === 'nhanh', a6.ten);
+  const a7 = await thuHaiBan(anh(undefined, { ten: 'nhanh' }), anh(ngayTruoc(1), { ten: 'kem-app' }));
+  ok('Thiếu capNhat → ưu tiên nhánh dữ liệu', a7.ten === 'nhanh', a7.ten);
+  const { loi = '' } = await thuHaiBan(null, null);
+  ok('Mất cả hai bản → ném lỗi như cũ', loi.includes('Chưa có ảnh chụp tĩnh'), loi);
+
+  const a8 = await thuHaiBan(anh(ngayTruoc(95)), null);
+  ok('Ảnh cũ 95 ngày → cảnh báo nói rõ', a8.canhBao.endsWith(`ngày ${ngayTruoc(95)} (đã cũ 95 ngày).`), a8.canhBao);
+  const a9 = await thuHaiBan(anh(ngayTruoc(0)), null);
+  ok('Ảnh hôm nay → câu cũ, không có "đã cũ"', a9.canhBao.endsWith(`ngày ${ngayTruoc(0)}.`), a9.canhBao);
+  globalThis.fetch = fetchCu;
+
+  const luc = Date.parse('2026-12-25T10:00:00Z');
+  const ca = [['', null], ['rác', null], [undefined, null], ['2026-02-31', null], ['2026-12-25', 0],
+    ['2026-12-23', 2], ['2026-12-22', 3], ['2026-09-21', 95]];
+  for (const [v, mong] of ca) {
+    const ra = soNgayCu?.(v, luc);
+    ok(`soNgayCu(${JSON.stringify(v)}) = ${mong}`, ra === mong, String(ra));
+  }
+}
+
 // ═══ 7. Khung 15 phút / 1 giờ phải ở trạng thái ẨN (kết luận 22/08) ═════
 console.log('\n── Khung 15/60 hiện trở lại với nguồn Sina ──');
 const { KHUNG_TG } = await import('../src/lib/eastmoney.js');
