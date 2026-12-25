@@ -3,6 +3,7 @@ const {useState,useEffect,useRef,useCallback,useMemo}=React;
 import {KHUNG_TG,MA_NHOM,khungTuPeriod,layGiaHienTai,layNen,timKhung,timMa,trangThaiPhien} from '../lib/eastmoney';
 import {CONG_CU,KIEU_VE,OVERLAY_GANN,demVe,khoiPhucVe,luuVe,xoaHet} from '../lib/vekythuat';
 import {CHI_BAO_SMM,KHUNG_CO_SMM,NGUON,VAT_TQ,dungTraCuu,taoTraSMM,vungCoSMM} from '../lib/lopphu';
+import {doCuGia,locPhienSMM,ngayGiaSMM,nhanNgay} from '../lib/giathitruong';
 import {BO_MA,CHI_BAO_ICHIMOKU,DICH_ICHIMOKU,apChiBao,docChiBao,luuChiBao} from '../lib/chibao';
 
 // ═══ TAB 📊 BIỂU ĐỒ KỸ THUẬT — nến nhôm SHFE (GĐ2) ═══
@@ -617,6 +618,22 @@ export const EastMoneyChart=({marketData=[],bg1,bg2,border2})=>{
                 </span>
               )}
             </div>
+            {(()=>{
+              // Sheet lấp ô trống bằng giá cũ → ghi ngày thật của từng giá
+              const bayGio=Date.now();
+              const ds=[
+                ['SMM','smm',ngayGiaSMM(hang,locPhienSMM([...marketData].reverse()))],
+                ['SHFE','shfe',hang.shfe_date],
+                ['LME','lme',hang.lme_date],
+              ].map(([l,loai,ngay])=>({l,...doCuGia(loai,ngay,bayGio)})).filter(x=>!x.khongRo);
+              return ds.length>0&&(
+                <div style={{fontSize:'.62rem',fontWeight:700,color:'#94a3b8',marginTop:4}}>
+                  Ngày của giá: {ds.map((x,i)=>(
+                    <span key={x.l} style={x.cu?{color:'#d97706'}:undefined}>{i?' · ':''}{x.l} {nhanNgay(x.ngay)}{x.cu?` (cũ ${x.soPhien} phiên)`:''}</span>
+                  ))}
+                </div>
+              );
+            })()}
           </div>
         )}
 

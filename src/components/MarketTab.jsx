@@ -3,6 +3,7 @@ const {useState,useEffect,useRef,useMemo}=React;
 import Chart from 'chart.js/auto';
 import {fu,fv,parseVNDate} from '../lib/core';
 import {Ic} from './ui';
+import {gopTheoNgay,locPhienSMM,thongKeSMM,sma30TheoPhien,ngayGiaSMM,doCuGia,nhanNgay} from '../lib/giathitruong';
 
 // ═══ TAB 📈 THỊ TRƯỜNG — tách khỏi App.jsx (GĐ1, không đổi tính năng) ═══
 // marketData/marketErr/loadMarket VẪN nằm ở App.jsx vì bảng Giám đốc (#ceo) dùng chung.
@@ -26,10 +27,15 @@ export const MarketTab=({
   const [smmExVat,setSmmExVat]=useState(true);
   const marketChartRef=useRef(null);const marketChartInst=useRef(null);
   const smmFactor=smmExVat?1/1.13:1;
+  // Giá đã gộp ngày trùng (tăng dần) + các phiên SMM thật trong đó
+  const dsNgay=useMemo(()=>gopTheoNgay([...marketData].reverse()),[marketData]);
+  const dsPhien=useMemo(()=>locPhienSMM(dsNgay),[dsNgay]);
   // Dòng giá tăng dần theo ngày, lọc theo khoảng thời gian đang chọn
   const marketRows=useMemo(()=>{
-    const rows=[...marketData].slice().reverse();
-    if(!rows.length) return [];
+    if(!dsNgay.length) return [];
+    // T7/CN không có phiên SMM = dòng lấp giá, không mang thông tin thị trường
+    const phien=new Set(dsPhien);
+    const rows=dsNgay.filter(r=>{const t=new Date(`${String(r.date).slice(0,10)}T00:00:00Z`).getUTCDay();return (t!==0&&t!==6)||phien.has(r);});
     let from='',to='';
     if(marketRange.preset==='custom'){from=marketRange.from;to=marketRange.to;}
     else if(marketRange.preset!=='ALL'){
@@ -37,30 +43,14 @@ export const MarketTab=({
       from=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
     }
     return rows.filter(r=>{const d=String(r.date).slice(0,10);return (!from||d>=from)&&(!to||d<=to);});
-  },[marketData,marketRange]);
+  },[dsNgay,dsPhien,marketRange]);
   // Thống kê & dự phóng trên chuỗi SMM USD (đã áp trừ VAT nếu bật)
-  const marketStats=useMemo(()=>{
-    const vs=marketRows.map(r=>{const f=parseFloat(r.smm_usd);return isNaN(f)?null:f*smmFactor;}).filter(v=>v!=null);
-    if(vs.length<5) return null;
-    const last=vs[vs.length-1];
-    const at=n=>vs.length>n?vs[vs.length-1-n]:null;
-    const pctf=(a,b)=>(a!=null&&b)?(a-b)/b*100:null;
-    const min=Math.min(...vs),max=Math.max(...vs);
-    const sma=n=>{const s=vs.slice(-Math.min(n,vs.length));return s.reduce((a,b)=>a+b,0)/s.length;};
-    const w=vs.slice(-30);const n=w.length;
-    const xm=(n-1)/2,ym=w.reduce((a,b)=>a+b,0)/n;
-    let nu=0,de=0;w.forEach((y,i)=>{nu+=(i-xm)*(y-ym);de+=(i-xm)*(i-xm);});
-    const slope=de?nu/de:0;const intercept=ym-slope*xm;
-    const sd=Math.sqrt(w.map((y,i)=>y-(intercept+slope*i)).reduce((a,b)=>a+b*b,0)/n);
-    return {last,d7:pctf(last,at(7)),d30:pctf(last,at(30)),min,max,
-            pos:max>min?(last-min)/(max-min)*100:50,sma7:sma(7),sma30:sma(30),
-            slopeW:slope*7,f7:intercept+slope*(n-1+7),sd,n};
-  },[marketRows,smmFactor]);
+  const marketStats=useMemo(()=>thongKeSMM(locPhienSMM(marketRows),smmFactor),[marketRows,smmFactor]);
   // Premium từng quy cách (dùng TOÀN BỘ lịch sử, không phụ thuộc bộ lọc thời gian)
   const marketPremiumStats=useMemo(()=>{
     if(!marketData.length||!allRawImportPrices.length) return [];
     const rows=[...marketData].slice().reverse();
-    const smmByDate=rows.map(r=>{const f=parseFloat(r.smm_usd);return {d:String(r.date).slice(0,10),v:isNaN(f)?null:f*smmFactor};}).filter(x=>x.v);
+    const smmByDate=locPhienSMM(rows).map(r=>{const f=parseFloat(r.smm_usd);return {d:String(r.date).slice(0,10),v:isNaN(f)?null:f*smmFactor};}).filter(x=>x.v);
     if(!smmByDate.length) return [];
     const smmAt=(iso)=>{let best=null;for(const x of smmByDate){if(x.d<=iso)best=x.v;else break;}return best!=null?best:smmByDate[0].v;};
     const smmNow=smmByDate[smmByDate.length-1].v;
@@ -91,9 +81,10 @@ export const MarketTab=({
     try{
       const num=v=>{const f=parseFloat(v);return isNaN(f)?null:f;};
       const labels=marketRows.map(r=>String(r.date).slice(0,10));
-      const smmArr=marketRows.map(r=>{const f=num(r.smm_usd);return f!=null?Math.round(f*smmFactor*10)/10:null;});
+      const phien=new Set(locPhienSMM(marketRows));
+      const smmArr=marketRows.map(r=>{const f=phien.has(r)?num(r.smm_usd):null;return f!=null?Math.round(f*smmFactor*10)/10:null;});
       const shfeUsd=marketRows.map(r=>{const s=num(r.shfe_cny),u=num(r.usd_vnd),c=num(r.cny_vnd),su=num(r.smm_usd),sc=num(r.smm_cny);const k=(u&&c)?c/u:((su&&sc)?su/sc:null);return (s&&k)?Math.round(s*k*smmFactor*10)/10:null;});
-      const sma30=smmArr.map((_,i)=>{const w=smmArr.slice(Math.max(0,i-29),i+1).filter(v=>v!=null);return w.length>=5?Math.round(w.reduce((a,b)=>a+b,0)/w.length*10)/10:null;});
+      const sma30=sma30TheoPhien(marketRows,smmFactor);
       const cifPoints=[];
       allRawImportPrices.forEach(u=>{
         if(marketAlloy!=='ALL'&&u.alloy!==marketAlloy) return;
@@ -121,6 +112,11 @@ export const MarketTab=({
           scales:{x:{ticks:{font:{size:9},maxTicksLimit:14}},y:{ticks:{font:{size:9},callback:v=>fv(v)},title:{display:true,text:'USD/tấn',font:{size:10}}}}}});
     }catch(err){console.error('Lỗi vẽ biểu đồ thị trường:',err);}
   },[marketRows,allRawImportPrices,marketAlloy,smmFactor,smmExVat]);
+  // Dòng mới nhất + ngày thật của giá SMM trên dòng đó (cho nhãn đầu trang và thẻ giá)
+  const bayGio=Date.now();
+  const mkMoi=dsNgay[dsNgay.length-1];
+  const ngaySMM=mkMoi?ngayGiaSMM(mkMoi,dsPhien):'';
+  const cuSMM=doCuGia('smm',ngaySMM,bayGio);
   return (
     <div className="scrollbox tab-page" style={{flex:1,padding:'18px',overflowY:'auto',background:bg1}}>
       <div style={{maxWidth:'1300px',margin:'0 auto'}}>
@@ -130,7 +126,9 @@ export const MarketTab=({
             <p style={{fontSize:'.72rem',color:'#475569',fontWeight:600,marginTop:2}}>SMM A00 · LME · SHFE quy về USD/tấn + các đợt CIF phòng mua — khoảng hở SMM↔CIF = premium NCC đang tính</p>
           </div>
           <div style={{display:'flex',gap:8,alignItems:'center'}}>
-            {marketData[0]&&<span className="tag tg" style={{fontSize:'.66rem'}}>✓ Giá ngày {marketData[0].date}</span>}
+            {marketData[0]&&(cuSMM.cu
+              ?<span className="tag to" style={{fontSize:'.66rem'}}>⚠ SMM còn giá ngày {nhanNgay(cuSMM.ngay)} (cũ {cuSMM.soPhien} phiên)</span>
+              :<span className="tag tg" style={{fontSize:'.66rem'}}>✓ Giá ngày {marketData[0].date}</span>)}
             <button className="btn btn-ghost btn-sm" onClick={loadMarket}><Ic.Refresh/> Tải lại giá</button>
           </div>
         </div>
@@ -144,22 +142,27 @@ export const MarketTab=({
         ):(
           <>
             {(()=>{
-              const mk=marketData[0],mkPrev=marketData[1]||null;
+              const mk=mkMoi,mkPrev=dsNgay[dsNgay.length-2]||null;
+              // SMM so với PHIÊN liền trước phiên của giá đang hiện (không phải dòng lấp giá liền trước)
+              const laPhien=dsPhien.includes(mk);
+              const mocSMM=laPhien?String(mk.date).slice(0,10):(ngaySMM&&ngaySMM!==String(mk.date).slice(0,10)?ngaySMM:String(dsPhien[dsPhien.length-1]?.date||'').slice(0,10));
+              const smmPrev=dsPhien.filter(r=>String(r.date).slice(0,10)<mocSMM).pop()||null;
               const num=v=>{const f=parseFloat(v);return isNaN(f)?null:f;};
               const arrow=(c,p)=>(c==null||p==null)?'':c>p?' ▲':c<p?' ▼':' =';
               return (
                 <div style={{display:'flex',gap:10,flexWrap:'wrap',marginBottom:12}}>
                   {[
-                    {l:'SMM A00',v:num(mk.smm_cny),u:'¥/t',p:mkPrev&&num(mkPrev.smm_cny)},
-                    {l:smmExVat?'SMM $/t (trừ VAT)':'SMM $/t (gồm VAT)',v:num(mk.smm_usd)!=null?num(mk.smm_usd)*smmFactor:null,u:'$/t',p:mkPrev&&num(mkPrev.smm_usd)!=null?num(mkPrev.smm_usd)*smmFactor:null},
-                    {l:'LME cash',v:num(mk.lme_usd),u:'$/t',p:mkPrev&&num(mkPrev.lme_usd)},
-                    {l:'SHFE',v:num(mk.shfe_cny),u:'¥/t',p:mkPrev&&num(mkPrev.shfe_cny)},
+                    {l:'SMM A00',v:num(mk.smm_cny),u:'¥/t',p:smmPrev&&num(smmPrev.smm_cny),g:cuSMM},
+                    {l:smmExVat?'SMM $/t (trừ VAT)':'SMM $/t (gồm VAT)',v:num(mk.smm_usd)!=null?num(mk.smm_usd)*smmFactor:null,u:'$/t',p:smmPrev&&num(smmPrev.smm_usd)!=null?num(smmPrev.smm_usd)*smmFactor:null},
+                    {l:'LME cash',v:num(mk.lme_usd),u:'$/t',p:mkPrev&&num(mkPrev.lme_usd),g:doCuGia('lme',mk.lme_date,bayGio)},
+                    {l:'SHFE',v:num(mk.shfe_cny),u:'¥/t',p:mkPrev&&num(mkPrev.shfe_cny),g:doCuGia('shfe',mk.shfe_date,bayGio)},
                     {l:'USD/VND',v:num(mk.usd_vnd),u:'',p:mkPrev&&num(mkPrev.usd_vnd)},
                     {l:'CNY/VND',v:num(mk.cny_vnd),u:'',p:mkPrev&&num(mkPrev.cny_vnd)},
                   ].map((b,i)=>(
                     <div key={i} className="card" style={{padding:'7px 12px',minWidth:118}}>
                       <div style={{fontSize:'.62rem',fontWeight:800,color:'#64748b'}}>{b.l}</div>
                       <div className="mono" style={{fontSize:'.9rem',fontWeight:900,color:b.p!=null&&b.v!=null?(b.v>b.p?'#dc2626':b.v<b.p?'#16a34a':'#0f172a'):'#0f172a'}}>{b.v!=null?fv(b.v):'—'}{b.u?` ${b.u}`:''}<span style={{fontSize:'.64rem'}}>{arrow(b.v,b.p)}</span></div>
+                      {b.g&&!b.g.khongRo&&<div style={{fontSize:'.58rem',fontWeight:700,color:b.g.cu?'#d97706':'#94a3b8'}}>ngày {nhanNgay(b.g.ngay)}{b.g.cu?` · cũ ${b.g.soPhien} phiên`:''}</div>}
                     </div>
                   ))}
                 </div>
@@ -197,8 +200,8 @@ export const MarketTab=({
                   {l:'Δ 7 ngày',v:marketStats.d7!=null?`${marketStats.d7>=0?'+':''}${marketStats.d7.toFixed(1)}%`:'—',c:marketStats.d7>0?'#dc2626':marketStats.d7<0?'#16a34a':'#475569'},
                   {l:'Δ 30 ngày',v:marketStats.d30!=null?`${marketStats.d30>=0?'+':''}${marketStats.d30.toFixed(1)}%`:'—',c:marketStats.d30>0?'#dc2626':marketStats.d30<0?'#16a34a':'#475569'},
                   {l:'Dải giá kỳ đang xem',v:`${fv(marketStats.min)}–${fv(marketStats.max)}`,c:'#475569',sub:`giá nay ở mức ${Math.round(marketStats.pos)}% dải`},
-                  {l:'Xu hướng SMA7/SMA30',v:marketStats.sma7>marketStats.sma30?'▲ Ngắn hạn TĂNG':marketStats.sma7<marketStats.sma30?'▼ Ngắn hạn GIẢM':'= Đi ngang',c:marketStats.sma7>marketStats.sma30?'#dc2626':'#16a34a',sub:`SMA7 ${fv(marketStats.sma7)} · SMA30 ${fv(marketStats.sma30)}`},
-                  {l:'Dự phóng 7 ngày (hồi quy 30đ)',v:`≈ ${fv(marketStats.f7)} $/t`,c:'#7c3aed',sub:`±${fv(marketStats.sd)} · độ dốc ${marketStats.slopeW>=0?'+':''}${fv(marketStats.slopeW)} $/tuần`},
+                  {l:'Xu hướng SMA7/SMA30',v:marketStats.sma7>marketStats.sma30?'▲ Ngắn hạn TĂNG':marketStats.sma7<marketStats.sma30?'▼ Ngắn hạn GIẢM':'= Đi ngang',c:marketStats.sma7>marketStats.sma30?'#dc2626':'#16a34a',sub:`SMA7 ${fv(marketStats.sma7)} · SMA30 ${fv(marketStats.sma30)} (theo phiên)`},
+                  {l:'Dự phóng 7 ngày (hồi quy 30 phiên)',v:`≈ ${fv(marketStats.f7)} $/t`,c:'#7c3aed',sub:`±${fv(marketStats.sd)} · độ dốc ${marketStats.slopeW>=0?'+':''}${fv(marketStats.slopeW)} $/tuần`},
                 ].map((b,i)=>(
                   <div key={i} className="card" style={{padding:'7px 12px',minWidth:150,flex:'1 1 150px'}}>
                     <div style={{fontSize:'.6rem',fontWeight:800,color:'#64748b'}}>{b.l}</div>
@@ -211,7 +214,7 @@ export const MarketTab=({
 
             <div className="card" style={{padding:'12px 14px',marginBottom:12}}>
               <div style={{height:340,position:'relative'}}><canvas ref={marketChartRef}></canvas></div>
-              <div style={{fontSize:'.64rem',color:'#94a3b8',fontWeight:600,marginTop:6}}>◆ xanh lá = CIF mua thực tế từng đợt · đỏ = SMM A00 {smmExVat?'đã trừ VAT 13%':'gồm VAT'} quy USD theo tỷ giá TỪNG NGÀY · xám đứt = trung bình động 30 ngày. ⚠ Dự phóng hồi quy chỉ là tham khảo xu hướng — giá kim loại ngắn hạn gần như ngẫu nhiên, không phải khuyến nghị chốt mua.</div>
+              <div style={{fontSize:'.64rem',color:'#94a3b8',fontWeight:600,marginTop:6}}>◆ xanh lá = CIF mua thực tế từng đợt · đỏ = SMM A00 {smmExVat?'đã trừ VAT 13%':'gồm VAT'} quy USD theo tỷ giá TỪNG NGÀY · xám đứt = trung bình động 30 phiên. ⚠ Dự phóng hồi quy chỉ là tham khảo xu hướng — giá kim loại ngắn hạn gần như ngẫu nhiên, không phải khuyến nghị chốt mua.</div>
             </div>
 
             <div className="card" style={{padding:'12px 14px'}}>
