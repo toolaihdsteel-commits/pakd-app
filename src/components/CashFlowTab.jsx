@@ -1,6 +1,5 @@
 import React from 'react';
 const {useState,useEffect,useRef,useMemo,useCallback,Component}=React;
-import Chart from 'chart.js/auto';
 import {getCurrentWeekLabel,matchWeekLabel} from '../lib/cashflow';
 import {CashFlowChart,Ic} from './ui';
 import {fu,fv} from '../lib/core';

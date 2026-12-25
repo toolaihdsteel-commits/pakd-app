@@ -557,5 +557,71 @@ console.log('\n── Kiểm chéo thang giá nến phút với nến ngày ─�
   globalThis.fetch = fetchCu;
 }
 
+// ═══ 11. Lưới cuối: khoảng giá tuyệt đối khi không còn tham chiếu nào (R19) ══
+// Không nến ngày, không EastMoney: nến Sina ×500 trước đây vẫn được vẽ.
+console.log('\n── Khoảng giá tuyệt đối khi không có tham chiếu ──');
+{
+  const M = await import('../src/lib/eastmoney.js');
+  const khoang = M.timMa('alm').khoang;
+  ok('alm khai khoảng 8000–45000 ¥/tấn', String(khoang) === '8000,45000', String(khoang));
+  ok('mã khác chưa khai khoảng', M.timMa('aom').khoang === undefined && M.timMa('adm').khoang === undefined);
+  const D = 86400000;
+  const goc = 1785420000000;
+  const nhan = (k) => nenThat(100).map((x) => ({ ...x, turnover: 0,
+    open: x.open * k, high: x.high * k, low: x.low * k, close: x.close * k }));
+  const thu = (fn) => { try { return fn(); } catch (e) { return { loi: e.message }; } };
+  for (const k of [500, 5]) {
+    const r = thu(() => locNenHopLe(nhan(k), { ten: 'Sina', khoang: [8000, 45000] }));
+    ok(`Sina ×${k} không tham chiếu → ném "không hợp lệ"`, /không hợp lệ/.test(r.loi || ''), r.loi);
+  }
+  const le = nhan(1).map((n, i) => (i % 10 === 3 ? { ...n, high: n.high * 500, close: n.close * 500 } : n));
+  const rLe = thu(() => locNenHopLe(le, { ten: 'Sina', khoang: [8000, 45000] }));
+  ok('10 % nến ngoài khoảng → bỏ đúng 10', rLe.boDi === 10, `bỏ ${rLe.boDi}`);
+  const ngay = Array.from({ length: 20 }, (_, i) => ({ timestamp: goc + (i - 15) * D,
+    open: 118500, high: 119000, low: 118000, close: 118500, volume: 1, turnover: 0 }));
+  const rNgay = thu(() => locNenHopLe(nhan(5), { ten: 'Sina', nenNgay: ngay, khoang: [8000, 45000] }));
+  ok('Có nến ngày → theo kiểm chéo, không áp khoảng', rNgay.boDi === 0 && rNgay.cheo === true, rNgay.loi);
+  const rTT = thu(() => locNenHopLe(nenThat(100, 60000), { ten: 'EM', khoang: [8000, 45000] }));
+  ok('Có mốc turnover → không áp khoảng', rTT.boDi === 0 && rTT.coMoc === true, rTT.loi);
+  const rKo = thu(() => locNenHopLe(nhan(500), { ten: 'Sina', khoang: M.timMa('aom').khoang }));
+  ok('Mã không khai khoảng → như trước', rKo.boDi === 0, rKo.loi);
+
+  // Toàn luồng 1 giờ: proxy trả nến, không trends2, không nến ngày
+  const fetchCu = globalThis.fetch;
+  const sinaTho = JSON.parse(fs.readFileSync(fileURLToPath(new URL('./fixtures/nen60/sina_60.json', import.meta.url)), 'utf8')).nen;
+  let heSo = 1;
+  globalThis.fetch = async (u) => (String(u).includes('action=nenSina')
+    ? { ok: true, json: async () => ({ ok: true, nen: sinaTho.map((x) => ({ ...x,
+        o: x.o * heSo, h: x.h * heSo, l: x.l * heSo, c: x.c * heSo })) }) }
+    : { ok: false, status: 404 });
+  // Module riêng (query) để RAM của các mục trước không làm tham chiếu
+  const S = await import('../src/lib/eastmoney.js?khoang');
+  S.datGasUrl('https://gas.vidu/exec');
+  const dung = await S.layNen('alm', '60', { boQuaCache: true });
+  ok('layNen: Sina đúng thang, không tham chiếu → qua, vẫn cảnh báo "chưa đối chiếu"',
+    dung.nguon === 'mang' && /chưa đối chiếu được thang giá/.test(dung.canhBao || ''), dung.canhBao);
+  heSo = 500;
+  const sai = await S.layNen('alm', '60', { boQuaCache: true }).catch((e) => ({ canhBao: e.message }));
+  ok('layNen: Sina ×500, không tham chiếu → không vẽ, báo dữ liệu sai',
+    sai.nguon !== 'mang' && /không hợp lệ/.test(sai.canhBao || ''), sai.canhBao);
+  S.datGasUrl('');
+
+  // Ảnh chụp tĩnh (cả hai bản cùng nội dung); ảnh Sina không có turnover
+  const anh15 = JSON.parse(fs.readFileSync(path.join(RA, 'alm_15.json'), 'utf8'));
+  const thuAnh = (k) => {
+    const goi = { ...anh15, nen: anh15.nen.map((n) => ({ ...n, turnover: 0,
+      open: n.open * k, high: n.high * k, low: n.low * k, close: n.close * k })) };
+    globalThis.fetch = async (u) => (String(u).endsWith('market/alm_15.json')
+      ? { ok: true, json: async () => structuredClone(goi) } : { ok: false, status: 404 });
+    return S.layNen('alm', '15', { boQuaCache: true }).catch((e) => ({ loi: e.message, nen: [] }));
+  };
+  const h500 = await thuAnh(500);
+  ok('Ảnh tĩnh alm_15 toàn nến ×500, không turnover → bị loại',
+    h500.nen.length === 0 && /ảnh chụp tĩnh không hợp lệ/.test(h500.loi || ''), h500.loi || `${h500.nen.length} nến`);
+  const h1 = await thuAnh(1);
+  ok('Ảnh tĩnh đúng thang → dùng được như trước', h1.nguon === 'tinh' && h1.nen.length === anh15.nen.length, h1.loi);
+  globalThis.fetch = fetchCu;
+}
+
 console.log(hong ? `\n${hong} phép kiểm SAI` : '\nToàn bộ phép kiểm ĐÚNG');
 process.exit(hong ? 1 : 0);

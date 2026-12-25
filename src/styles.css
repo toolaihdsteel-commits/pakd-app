@@ -222,3 +222,10 @@ select.inp option{background:#ffffff;}
 @media (max-width:768px) and (prefers-reduced-motion:reduce){
   .is-mobile .m-sheet,.is-mobile .m-sheet-overlay{animation:none;}
 }
+
+/* ═══ TAILWIND (dựng tĩnh) — PHẢI đứng CUỐI tệp ═══
+   Trước đây CDN chèn style vào cuối <head>, SAU tệp này; app đang dựa vào thứ tự đó
+   (preflight đè *, body, :disabled…). Chuyển lên đầu là đổi giao diện. */
+@tailwind base;
+@tailwind components;
+@tailwind utilities;

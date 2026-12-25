@@ -1,6 +1,6 @@
 import React from 'react';
 const {useState,useEffect,useRef,useMemo,useCallback,Component}=React;
-import Chart from 'chart.js/auto';
+import {taiChart} from '../lib/napcham';
 import {fv,normThick} from '../lib/core';
 // ─── ICONS ────────────────────────────────────────────────────
 const Ic={
@@ -169,7 +169,10 @@ const CashFlowChart=({cashFlowData,targetWeek})=>{
   const ref=React.useRef(null);
   const inst=React.useRef(null);
   React.useEffect(()=>{
-    if(typeof Chart==='undefined'||!ref.current) return;
+    if(!ref.current) return;
+    let huy=false;
+    taiChart().then(Chart=>{
+    if(huy||!ref.current) return;
     const rows=cashFlowData.filter(r=>r.week);
     const labels=rows.map(r=>r.tuan.replace('Tuần','T'));
     const thu=rows.map(r=>(r.tongThu||0)/1e9);
@@ -211,7 +214,8 @@ const CashFlowChart=({cashFlowData,targetWeek})=>{
         }
       });
     }catch(e){console.error('Lỗi vẽ biểu đồ dòng tiền:',e);}
-    return ()=>{if(inst.current){inst.current.destroy();inst.current=null;}};
+    },()=>{}); // lỗi tải đã báo ở BaoBanMoi
+    return ()=>{huy=true;if(inst.current){inst.current.destroy();inst.current=null;}};
   },[cashFlowData,targetWeek]);
   return <div style={{height:240}}><canvas ref={ref}></canvas></div>;
 };

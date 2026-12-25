@@ -240,8 +240,10 @@ function doPost(e){
       // R19 25/12/2026: soSach_ hiểu "23,500"; kèm ngày thật của từng giá; trả nguyên kết quả (ghi, msg, tuChoi).
       // Tỷ giá gửi qua đây là VCB ⇒ cột usd_vcb / cny_vcb. Workflow bản cũ chỉ gửi usd / cny — cũng là VCB.
       const coVcb = 'usdVcb' in p || 'cnyVcb' in p;
-      return json_(writeMarketRow_({ lme: soSach_(p.lme), shfe: soSach_(p.shfe), smm: soSach_(p.smm), smmMove: soSach_(p.smmMove),
-        usdVcb: soSach_(coVcb ? p.usdVcb : p.usd), cnyVcb: soSach_(coVcb ? p.cnyVcb : p.cny), smmDate: p.smmDate, lmeDate: p.lmeDate, shfeDate: p.shfeDate }, 'github-actions'));
+      const kq = writeMarketRow_({ lme: soSach_(p.lme), shfe: soSach_(p.shfe), smm: soSach_(p.smm), smmMove: soSach_(p.smmMove),
+        usdVcb: soSach_(coVcb ? p.usdVcb : p.usd), cnyVcb: soSach_(coVcb ? p.cnyVcb : p.cny), smmDate: p.smmDate, lmeDate: p.lmeDate, shfeDate: p.shfeDate }, 'github-actions');
+      SpreadsheetApp.flush(); // đẩy hết xuống sheet TRƯỚC khi finally nhả khoá
+      return json_(kq);
     }
     if (body.action === 'version')           return json_({ ok: true, msg: 'Apps Script ' + PHIEN_BAN, phienBan: PHIEN_BAN });
     return json_({ ok: false, error: 'Action không hợp lệ: ' + body.action + ' [Apps Script ' + PHIEN_BAN + ']' });
@@ -678,7 +680,8 @@ function alertPendingPA_(alerts){
 const MARKET_SHEET = 'MARKET_PRICES';
 const WW_API = 'https://www.worthwillaluminium.com/api/price/';
 // ── R19 25/12/2026: cột sheet giá + chốt chặn trước khi ghi ──
-// 9 cột cũ GIỮ NGUYÊN THỨ TỰ (nhiều hàm tra theo chỉ số); cột mới chỉ nối ở CUỐI.
+// 9 cột đầu GIỮ NGUYÊN THỨ TỰ (nhiều hàm tra theo chỉ số). Các cột sau đó (ngày giá, VCB) dò THEO TÊN
+// trên hàng tiêu đề — người dùng tự thêm cột vào sheet thì không lệch và không bị đè.
 const COT_GIA = ['date', 'lme_usd', 'shfe_cny', 'smm_cny', 'smm_move', 'smm_usd', 'usd_vnd', 'cny_vnd', 'fetched_at',
                  'lme_date', 'shfe_date', 'usd_vcb', 'cny_vcb'];
 const CAP_TY_GIA = [['usd_vnd', 'cny_vnd'], ['usd_vcb', 'cny_vcb']]; // theo thứ tự ưu tiên khi tính smm_usd
@@ -689,6 +692,9 @@ const KHOANG_GIA = { lme_usd: [1000, 8000], shfe_cny: [8000, 45000], smm_cny: [8
 const NHAY_TOI_DA = { lme_usd: 0.20, shfe_cny: 0.20, smm_cny: 0.20, usd_vnd: 0.08, cny_vnd: 0.08, usd_vcb: 0.08, cny_vcb: 0.08 };
 const MARKET_LOG_SHEET = 'MARKET_LOG';
 const MARKET_LOG_TOI_DA = 500;
+// Bộ đệm đường đọc action=market (CacheService: tối đa 100 KB / giá trị nên cắt khúc).
+// Khúc tính theo KÝ TỰ còn trần tính theo BYTE: chữ Việt tới 3 byte / ký tự ⇒ 30 000 ký tự ≤ 90 KB.
+const DEM_GIA_GIAY = 120, DEM_GEN_GIAY = 21600, DEM_KHUC = 30000, DEM_KHUC_TOI_DA = 12;
 
 // Số từ nguồn ngoài: "23,500" → 23500 (parseFloat cũ ra 23). Không chắc nghĩa (vd "18,5") ⇒ null, không đoán.
 function soSach_(x){
@@ -820,22 +826,36 @@ function fetchMarketPrices(){
   Logger.log('KẾT QUẢ: LME=' + lmeCash + ' SHFE=' + shfeClose + ' SMM=' + smmAvg + ' USD=' + fx.usd + ' CNY=' + fx.cny + ' — ' + kq.msg + ' — tổng ' + Math.round((Date.now() - t0) / 1000) + 's');
 }
 
-// Sheet tiêu đề cũ (9 hoặc 11 cột) ⇒ thêm tên cột còn thiếu ở hàng 1, không đụng dữ liệu. Trả số cột được phép ghi.
+// Tên 4 cột nối thêm được nhận cả khi lệch hoa thường / thừa khoảng trắng; cột khác giữ nguyên tên.
+function tenCot_(h){
+  const c = String(h).trim().toLowerCase();
+  return COT_GIA.indexOf(c) >= 9 ? c : h;
+}
+// Trả bản đồ { tên cột → chỉ số (từ 0) }. 9 cột đầu theo thứ tự cũ; cột còn lại tìm theo tên, chưa có thì
+// thêm ngay SAU cột cuối cùng đang có nội dung (kể cả cột có dữ liệu mà không tiêu đề).
 function damBaoCotGia_(sh){
-  const thieu = COT_GIA.length - sh.getMaxColumns();
-  if (thieu > 0) sh.insertColumnsAfter(sh.getMaxColumns(), thieu);
-  const H = sh.getRange(1, 1, 1, COT_GIA.length).getValues()[0];
-  for (var i = 9; i < COT_GIA.length; i++){
-    if (H[i] === '') sh.getRange(1, i + 1).setValue(COT_GIA[i]);
-    else if (H[i] !== COT_GIA[i]){ // ai đó đã thêm cột riêng vào đây — không ghi đè
-      Logger.log('⚠ ' + MARKET_SHEET + ': cột ' + (i + 1) + ' đang là "' + H[i] + '", không phải "' + COT_GIA[i] + '" — bỏ qua các cột từ thứ 10');
-      return 9;
+  const H = sh.getRange(1, 1, 1, Math.max(sh.getLastColumn(), 1)).getValues()[0].map(tenCot_);
+  const cot = {};
+  COT_GIA.forEach(function(ten, i){
+    if (i < 9){ cot[ten] = i; return; }
+    let j = H.indexOf(ten);
+    if (j < 0){
+      j = Math.max(sh.getLastColumn(), 9);
+      if (j + 1 > sh.getMaxColumns()) sh.insertColumnsAfter(sh.getMaxColumns(), j + 1 - sh.getMaxColumns());
+      sh.getRange(1, j + 1).setValue(ten);
     }
-  }
-  return COT_GIA.length;
+    cot[ten] = j;
+  });
+  return cot;
+}
+// Một dòng sheet → object theo tên cột giá.
+function docDongGia_(r, cot){
+  const o = {};
+  COT_GIA.forEach(function(ten){ o[ten] = r[cot[ten]] == null ? '' : r[cot[ten]]; });
+  return o;
 }
 // Loại giá ngoài khoảng hợp lý / nhảy bất thường: sửa `gia` tại chỗ, trả danh sách bị từ chối.
-function chotChanGia_(gia, data, today){
+function chotChanGia_(gia, ds, today){
   const tuChoi = [], homNay = soNgay_(today);
   Object.keys(KHOANG_GIA).forEach(function(truong){
     const x = gia[truong];
@@ -844,10 +864,9 @@ function chotChanGia_(gia, data, today){
     let lyDo = '';
     if (x < k[0] || x > k[1]) lyDo = 'ngoài khoảng hợp lý ' + k[0] + '–' + k[1];
     else if (NHAY_TOI_DA[truong]){
-      const cot = COT_GIA.indexOf(truong);
       let moc = null;
-      for (var i = 1; i < data.length; i++){
-        const ngay = isoNgay_(data[i][0]), d = soNgay_(ngay), y = soSach_(data[i][cot]);
+      for (var i = 0; i < ds.length; i++){
+        const ngay = isoNgay_(ds[i].date), d = soNgay_(ngay), y = soSach_(ds[i][truong]);
         // Số sai thang đang nằm sẵn trong sheet (ngoài khoảng) không được làm mốc.
         if (d == null || y == null || y < k[0] || y > k[1] || homNay - d < 0 || homNay - d > 10) continue;
         if (!moc || d >= moc.d) moc = { d: d, y: y, ngay: ngay };
@@ -855,7 +874,8 @@ function chotChanGia_(gia, data, today){
       if (moc){
         const lech = Math.abs(x - moc.y) / moc.y;
         if (lech > NHAY_TOI_DA[truong]) lyDo = 'lệch ' + (lech * 100).toFixed(1) + '% so với ' + moc.y + ' (ngày ' + moc.ngay
-          + '), quá ngưỡng ' + Math.round(NHAY_TOI_DA[truong] * 100) + '%';
+          + '), quá ngưỡng ' + Math.round(NHAY_TOI_DA[truong] * 100) + '%; nếu giá mới mới là giá đúng: gõ giá đúng vào ô '
+          + truong + ' của dòng ngày ' + ngayVN_(moc.ngay) + ' trong tab ' + MARKET_SHEET;
       }
     }
     if (lyDo){ tuChoi.push({ truong: truong, giaTri: x, lyDo: lyDo }); gia[truong] = null; }
@@ -864,27 +884,27 @@ function chotChanGia_(gia, data, today){
   return tuChoi;
 }
 // Cặp tỷ giá USD / CNY hợp lệ của một dòng (null nếu thiếu một vế hoặc ngoài khoảng).
-function capTyGia_(r, cot){
-  const ra = cot.map(function(c){
-    const x = soSach_(r[COT_GIA.indexOf(c)]), k = KHOANG_GIA[c];
+function capTyGia_(o, cap){
+  const ra = cap.map(function(c){
+    const x = soSach_(o[c]), k = KHOANG_GIA[c];
     return x != null && x >= k[0] && x <= k[1] ? x : null;
   });
   return ra[0] != null && ra[1] != null ? { usd: ra[0], cny: ra[1] } : null;
 }
 // Tỷ giá để tính smm_usd: (1) cặp giữa thị trường của dòng, (2) cặp VCB của dòng, (3) cặp gần nhất
 // trong 10 ngày lịch — tìm cặp giữa thị trường trước, không có mới tới VCB.
-function tyGiaTinhSmm_(row, data, today){
+function tyGiaTinhSmm_(dong, ds, today){
   const homNay = soNgay_(today);
   for (var a = 0; a < CAP_TY_GIA.length; a++){
-    const x = capTyGia_(row, CAP_TY_GIA[a]);
+    const x = capTyGia_(dong, CAP_TY_GIA[a]);
     if (x) return x;
   }
   for (var b = 0; b < CAP_TY_GIA.length; b++){
     let moc = null;
-    for (var i = 1; i < data.length; i++){
-      const d = soNgay_(isoNgay_(data[i][0]));
+    for (var i = 0; i < ds.length; i++){
+      const d = soNgay_(isoNgay_(ds[i].date));
       if (d == null || homNay - d < 0 || homNay - d > 10) continue;
-      const y = capTyGia_(data[i], CAP_TY_GIA[b]);
+      const y = capTyGia_(ds[i], CAP_TY_GIA[b]);
       if (y && (!moc || d >= moc.d)) moc = { d: d, cap: y };
     }
     if (moc) return moc.cap;
@@ -902,7 +922,17 @@ function ghiLogGia_(nguon, tuChoi){
     sh.setFrozenRows(1);
   }
   const luc = Utilities.formatDate(new Date(), 'GMT+7', 'yyyy-MM-dd HH:mm');
-  tuChoi.forEach(function(t){ sh.appendRow([luc, nguon, t.truong, t.giaTri, t.lyDo]); });
+  // Cùng trường + cùng giá đã ghi trong hôm nay thì thôi (trigger 30 phút không nhân dòng).
+  const daCo = {};
+  if (sh.getLastRow() > 1) sh.getDataRange().getValues().slice(1).forEach(function(r){
+    if (isoNgay_(r[0]) === luc.slice(0, 10)) daCo[r[2] + '|' + r[3]] = true;
+  });
+  tuChoi.forEach(function(t){
+    const k = t.truong + '|' + t.giaTri;
+    if (daCo[k]) return;
+    daCo[k] = true;
+    sh.appendRow([luc, nguon, t.truong, t.giaTri, t.lyDo]);
+  });
   const du = sh.getLastRow() - 1 - MARKET_LOG_TOI_DA;
   if (du > 0) sh.deleteRows(2, du);
 }
@@ -919,17 +949,17 @@ function writeMarketRow_(v, nguon){
     sh.appendRow(COT_GIA);
     sh.setFrozenRows(1);
   }
-  const soCot = damBaoCotGia_(sh);
+  const cot = damBaoCotGia_(sh);
   const today = Utilities.formatDate(new Date(), 'GMT+7', 'yyyy-MM-dd');
   const gia = { lme_usd: soSach_(v.lme), shfe_cny: soSach_(v.shfe), smm_cny: soSach_(v.smm), smm_move: soSach_(v.smmMove),
                 usd_vnd: soSach_(v.usd), cny_vnd: soSach_(v.cny), usd_vcb: soSach_(v.usdVcb), cny_vcb: soSach_(v.cnyVcb) };
-  const smmDate = ngayGia_(v.smmDate, today);
-  if (smmDate && smmDate !== today){
-    Logger.log('SMM mang ngày ' + smmDate + ' ≠ ' + today + ' — không ghi SMM');
+  // Có gửi smmDate mà không phải đúng hôm nay (kể cả sai dạng) ⇒ bỏ SMM; không gửi thì nhận như cũ.
+  if (v.smmDate != null && v.smmDate !== '' && String(v.smmDate) !== today){
+    Logger.log('SMM mang ngày "' + v.smmDate + '" ≠ ' + today + ' — không ghi SMM');
     gia.smm_cny = gia.smm_move = null;
   }
-  const data = sh.getDataRange().getValues();
-  const tuChoi = chotChanGia_(gia, data, today);
+  const ds = sh.getDataRange().getValues().slice(1).map(function(r){ return docDongGia_(r, cot); });
+  const tuChoi = chotChanGia_(gia, ds, today);
   ghiLogGia_(nguon || '?', tuChoi);
 
   const last = sh.getLastRow();
@@ -944,26 +974,37 @@ function writeMarketRow_(v, nguon){
       return { ok: true, ghi: false, msg: 'Không thêm dòng ' + today + ': không có giá nào dùng được', tuChoi: tuChoi };
   }
   // cùng ngày → ghi đè, nhưng KHÔNG xóa giá trị cũ bằng null (nguồn tạm chết vẫn giữ số buổi trước)
-  const old = coHomNay ? sh.getRange(last, 1, 1, soCot).getValues()[0] : null;
-  const moi = Object.assign({ date: today, fetched_at: Utilities.formatDate(new Date(), 'GMT+7', 'HH:mm') }, gia);
-  const row = COT_GIA.slice(0, soCot).map(function(c, i){ return moi[c] != null ? moi[c] : (old ? old[i] : ''); });
-  // Ngày đi theo CẶP với giá: giá mới ⇒ ngày mới (kể cả rỗng), không để ngày cũ dính vào giá mới.
-  [['lme_usd', 'lme_date', v.lmeDate], ['shfe_cny', 'shfe_date', v.shfeDate]].forEach(function(c){
-    const i = COT_GIA.indexOf(c[1]);
-    if (i < soCot && gia[c[0]] != null) row[i] = ngayGia_(c[2], today);
+  const old = coHomNay ? ds[last - 2] : null;
+  // Ngày đi theo CẶP với giá. Giá không có ngày (nguồn dự phòng) không được đè giá đang có ngày.
+  const cap = [['lme_usd', 'lme_date', ngayGia_(v.lmeDate, today)], ['shfe_cny', 'shfe_date', ngayGia_(v.shfeDate, today)]];
+  cap.forEach(function(c){
+    if (old && old[c[0]] !== '' && old[c[1]] !== '' && !c[2]) gia[c[0]] = null;
   });
+  const dong = {};
+  COT_GIA.forEach(function(ten){ dong[ten] = gia[ten] != null ? gia[ten] : (old ? old[ten] : ''); });
+  dong.date = today;
+  dong.fetched_at = Utilities.formatDate(new Date(), 'GMT+7', 'HH:mm');
+  cap.forEach(function(c){ if (gia[c[0]] != null) dong[c[1]] = c[2]; });
   // smm_usd tính SAU khi gộp, từ đúng số của dòng kết quả.
-  const smm = soSach_(row[3]);
-  const fx = smm != null ? tyGiaTinhSmm_(row, data, today) : null;
-  if (fx) row[5] = Math.round(smm * fx.cny / fx.usd * 10) / 10;
-  if (coHomNay) sh.getRange(last, 1, 1, row.length).setValues([row]);
-  else sh.appendRow(row);
+  const smm = soSach_(dong.smm_cny);
+  const fx = smm != null ? tyGiaTinhSmm_(dong, ds, today) : null;
+  if (fx) dong.smm_usd = Math.round(smm * fx.cny / fx.usd * 10) / 10;
+  // 9 cột đầu ghi một khối; cột còn lại ghi vào đúng vị trí đã dò.
+  const chin = COT_GIA.slice(0, 9).map(function(ten){ return dong[ten]; });
+  let r = last;
+  if (coHomNay) sh.getRange(r, 1, 1, 9).setValues([chin]);
+  else { sh.appendRow(chin); r = sh.getLastRow(); }
+  COT_GIA.slice(9).forEach(function(ten){
+    if (coHomNay || dong[ten] !== '') sh.getRange(r, cot[ten] + 1).setValue(dong[ten]);
+  });
+  SpreadsheetApp.flush(); // phải xuống sheet rồi mới đổi thế hệ bộ đệm
+  lamMoiDemGia_();
   return { ok: true, ghi: true, msg: 'Đã ghi giá ngày ' + today, tuChoi: tuChoi };
 }
 // R19 25/12/2026: trigger tự giữ khoá (đường doPost đã giữ sẵn) để hai lượt không ghi chồng nhau.
 function ghiGiaCoKhoa_(v, nguon){
   const lock = LockService.getScriptLock();
-  lock.waitLock(15000);
+  lock.waitLock(30000);
   try {
     const kq = writeMarketRow_(v, nguon);
     SpreadsheetApp.flush();
@@ -1103,6 +1144,8 @@ function backfillMarketHistory(){
   // R19 25/12/2026: dòng backfill chỉ có 9 ô, đệm cho đủ bề ngang tiêu đề (ngày giá để trống).
   merged.forEach(r => { while (r.length < header.length) r.push(''); });
   if (merged.length) sh.getRange(2, 1, merged.length, header.length).setValues(merged);
+  SpreadsheetApp.flush();
+  lamMoiDemGia_(); // R19 25/12/2026
   Logger.log('✓ Backfill v2.2 (' + (haveUC ? 'tỷ giá USD/CNY lịch sử ECB ' + dUC.length + ' ngày' : 'tỷ giá HÔM NAY — xấp xỉ') + '): ' + newRows.length + ' dòng mới, LME Westmetall ' + Object.keys(wmLME).length + ' ngày, giữ ' + kept.length + ' dòng daily.');
 }
 
@@ -1200,8 +1243,63 @@ function doGet(e){
     } catch (err2){ return json_({ ok: false, error: 'UrlFetchApp: ' + String(err2 && err2.message || err2) }); }
   }
   if (p.secret !== props_().getProperty('SECRET')) return json_({ ok: false, error: 'Sai mã bí mật' });
-  if (p.action === 'market') return json_({ ok: true, rows: docGiaThiTruong_(p.n) });
+  // App gửi moi=1 khi người dùng bấm "Tải lại giá": bỏ qua bản đệm, đọc sheet thật.
+  if (p.action === 'market') return jsonChuoi_(giaThiTruongJson_(p.n, p.moi === '1'));
   return json_({ ok: false, error: 'Action không hợp lệ' });
+}
+
+// ── R19 25/12/2026: bộ đệm 2 phút cho action=market. Mọi lỗi CacheService đều bỏ qua, đọc sheet thật.
+// Khoá gồm "thế hệ" (đổi mỗi lần ghi giá) + n ⇒ dữ liệu vừa ghi không bao giờ bị trả bản cũ.
+// Sửa tay trên sheet thì tối đa 2 phút sau app mới thấy (trừ khi bấm tải lại).
+function jsonChuoi_(s){
+  return ContentService.createTextOutput(s).setMimeType(ContentService.MimeType.JSON);
+}
+function lamMoiDemGia_(){
+  try { CacheService.getScriptCache().put('gia:gen', String(Date.now()), DEM_GEN_GIAY); } catch (e){}
+}
+function chuanN_(n){
+  const x = parseInt(n, 10);
+  return isNaN(x) ? 30 : Math.min(Math.max(x, 1), 2000);
+}
+// Mỗi lần ghi đệm mang một mã riêng nằm trong khoá từng khúc ⇒ hai lượt đọc cùng lúc không ghép lẫn nhau.
+// Khoá mục lục giữ { ma, so (số khúc), dai (tổng độ dài) }.
+function docDem_(cache, khoa){
+  const muc = JSON.parse(cache.get(khoa) || 'null');
+  if (!muc) return null;
+  const ks = [];
+  for (var i = 0; i < muc.so; i++) ks.push(khoa + ':' + muc.ma + ':' + i);
+  const m = cache.getAll(ks);
+  if (ks.some(function(k){ return m[k] == null; })) return null;
+  const s = ks.map(function(k){ return m[k]; }).join('');
+  return s.length === muc.dai ? s : null;
+}
+function ghiDem_(cache, khoa, s){
+  const ma = Math.random().toString(36).slice(2, 8);
+  const o = {};
+  let so = 0;
+  for (var a = 0; a < s.length; so++){
+    let b = Math.min(a + DEM_KHUC, s.length);
+    const c = s.charCodeAt(b - 1);
+    if (b < s.length && c >= 0xD800 && c <= 0xDBFF) b--; // không cắt đôi ký tự ghép
+    o[khoa + ':' + ma + ':' + so] = s.slice(a, b);
+    a = b;
+  }
+  if (so > DEM_KHUC_TOI_DA) return;
+  o[khoa] = JSON.stringify({ ma: ma, so: so, dai: s.length });
+  cache.putAll(o, DEM_GIA_GIAY);
+}
+function giaThiTruongJson_(n, boQuaDem){
+  const so = chuanN_(n);
+  let cache = null, khoa = '';
+  try {
+    cache = CacheService.getScriptCache();
+    khoa = 'gia:' + (cache.get('gia:gen') || '0') + ':' + so; // đọc thế hệ TRƯỚC khi đọc sheet
+    const cu = boQuaDem ? null : docDem_(cache, khoa);
+    if (cu) return cu;
+  } catch (e){ Logger.log('Bộ đệm lỗi khi đọc: ' + e.message); }
+  const s = JSON.stringify({ ok: true, rows: docGiaThiTruong_(so) });
+  if (cache && khoa) try { ghiDem_(cache, khoa, s); } catch (e){ Logger.log('Bộ đệm lỗi khi ghi: ' + e.message); }
+  return s;
 }
 
 // Dựng danh sách giá cho app (mới nhất TRƯỚC).
@@ -1209,7 +1307,7 @@ function docGiaThiTruong_(n){
   const sh = ss_().getSheetByName(MARKET_SHEET);
   if (!sh || sh.getLastRow() < 2) return [];
   const data = sh.getDataRange().getValues();
-  const H = data[0];
+  const H = data[0].map(tenCot_);
   const so = Math.min(parseInt(n) || 30, data.length - 1);
   // 14/09: LẤP Ô TRỐNG bằng giá gần nhất phía trên (forward-fill) cho mọi cột giá.
   // Từ nay sheet ghi trung thực: sáng có thể thiếu LME/SHFE, lễ TQ SMM trống. App đọc marketData[0]
@@ -1225,6 +1323,8 @@ function docGiaThiTruong_(n){
   const full = data.slice(1).map(r => {
     const o = {};
     H.forEach((h, i) => {
+      // Bỏ cột không tiêu đề; tên trùng thì chỉ lấy cột ĐẦU (khớp phía ghi).
+      if (h === '' || H.indexOf(h) !== i) return;
       let v = chuoi(r[i]);
       if (i !== iD && i !== iF && !CAP[h] && KHONG_LAP.indexOf(h) < 0){
         if (v === '' || v == null){ v = (mang[h] != null ? mang[h] : ''); }
@@ -1280,9 +1380,13 @@ function alertGiaBiTuChoi_(alerts){
   const H = congNgay_(Utilities.formatDate(new Date(), 'GMT+7', 'yyyy-MM-dd'), -1);
   const ds = sh.getDataRange().getValues().slice(1).filter(r => isoNgay_(r[0]) === H);
   if (!ds.length) return;
-  alerts.push('🚫 <b>' + ds.length + ' giá thị trường bị từ chối ngày ' + ngayVN_(H) + '</b> (xem tab ' + MARKET_LOG_SHEET + '):<br>• '
-    + ds.slice(-5).map(r => r[2] + ' = ' + r[3] + ' (' + r[4] + ')').join('<br>• ')
-    + (ds.length > 5 ? '<br>… và ' + (ds.length - 5) + ' mục nữa' : ''));
+  const nhom = {};
+  ds.forEach(r => { (nhom[r[2]] = nhom[r[2]] || []).push(r); });
+  alerts.push('🚫 <b>Giá thị trường bị từ chối ngày ' + ngayVN_(H) + ': ' + ds.length + ' dòng</b> (xem tab ' + MARKET_LOG_SHEET + '):<br>• '
+    + Object.keys(nhom).map(k => {
+        const g = nhom[k], cuoi = g[g.length - 1];
+        return k + ' = ' + cuoi[3] + ' (' + cuoi[4] + ')' + (g.length > 1 ? ' — ' + g.length + ' dòng, trên là mới nhất' : '');
+      }).join('<br>• '));
 }
 
 // 4) R2: Premium ĐỘNG theo quy cách — cảnh báo khi premium đợt CIF MỚI NHẤT của 1 quy cách

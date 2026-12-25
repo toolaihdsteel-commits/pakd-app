@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "verify": "node tools/tdz.mjs && vite-node tools/smoke.mjs && vite-node tools/smoke-tabs.mjs && vite-node tools/kiem-lopphu.mjs && vite-node tools/kiem-minmax.mjs && vite-node tools/kiem-nen.mjs && vite-node tools/kiem-nhanhnen.mjs && vite-node tools/kiem-ichimoku.mjs && vite-node tools/kiem-duyet.mjs && vite-node tools/kiem-gianhap.mjs && vite-node tools/kiem-nhomql.mjs && vite-node tools/kiem-gas-gia.mjs && vite-node tools/kiem-giathitruong.mjs && vite build",
+    "verify": "node tools/tdz.mjs && vite-node tools/smoke.mjs && vite-node tools/smoke-tabs.mjs && vite-node tools/kiem-lopphu.mjs && vite-node tools/kiem-minmax.mjs && vite-node tools/kiem-nen.mjs && vite-node tools/kiem-nhanhnen.mjs && vite-node tools/kiem-ichimoku.mjs && vite-node tools/kiem-duyet.mjs && vite-node tools/kiem-gianhap.mjs && vite-node tools/kiem-nhomql.mjs && vite-node tools/kiem-gas-gia.mjs && vite-node tools/kiem-giathitruong.mjs && vite-node tools/kiem-giaceo.mjs && vite build && node tools/kiem-bundle.mjs",
     "smoke": "vite-node tools/smoke.mjs",
     "smoke:tabs": "vite-node tools/smoke-tabs.mjs",
     "tdz": "node tools/tdz.mjs",
@@ -20,6 +20,8 @@
     "kiem:nhomql": "vite-node tools/kiem-nhomql.mjs",
     "kiem:gasgia": "vite-node tools/kiem-gas-gia.mjs",
     "kiem:giathitruong": "vite-node tools/kiem-giathitruong.mjs",
+    "kiem:giaceo": "vite-node tools/kiem-giaceo.mjs",
+    "kiem:bundle": "node tools/kiem-bundle.mjs",
     "chup:nen": "node tools/chup-nen.mjs"
   },
   "dependencies": {
@@ -32,7 +34,10 @@
     "@babel/parser": "^7.29.0",
     "@babel/traverse": "^7.29.0",
     "@vitejs/plugin-react": "^4.3.4",
+    "autoprefixer": "^10.7.1",
     "jsdom": "^29.1.1",
+    "postcss": "^8.5.35",
+    "tailwindcss": "3.4.17",
     "vite": "^5.4.11",
     "vite-node": "^2.1.9"
   }

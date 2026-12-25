@@ -3,21 +3,18 @@
 # CÁCH BẬT: repo Settings → Secrets and variables → Actions → New secret:
 #   GAS_URL    = URL Web App Apps Script (…/exec)
 #   GAS_SECRET = đúng mã SECRET trong Script properties
-# Có secret là workflow tự chạy 12h05 trưa VN hằng ngày. Không có secret → tự bỏ qua, vô hại.
+# Có secret là workflow tự chạy các ngày thứ 2–6 (xem khối schedule). Không có secret → tự bỏ qua, vô hại.
 name: Fetch market prices (plan B)
 
 on:
   schedule:
-    # ⚠ THỰC TẾ ĐO 01–13/09/2026 (cột fetched_at + lịch sử Actions): cron 9:45
-    # chạy ~14:30, cron 10:30 chạy ~15:15, cron 12:05 chạy ~16:30 giờ VN — GitHub
-    # trễ đều 4,5–5 giờ, NGÀY NÀO CŨNG VẬY. Không sửa được từ phía repo. Vì thế
-    # từ 14/09 việc lấy SMM buổi sáng giao cho trigger Apps Script fetchSMMSang
-    # (30 phút/lượt, 9h–12h29, chạy đúng giờ). Các lượt dưới đây GIỮ LẠI làm
-    # lưới an toàn buổi chiều: writeMarketRow_ ghi đè theo ngày + null không xoá
-    # số cũ, nên chạy thêm là vô hại — lượt sau tự vá lượt trước.
-    - cron: '45 2 * * 1-5'  # đặt 09:45 VN, thực chạy ~14:30 — lưới an toàn SMM
-    - cron: '30 3 * * 1-5'  # đặt 10:30 VN, thực chạy ~15:15 — lưới an toàn SMM
-    - cron: '5 5 * * *'    # đặt 12:05 VN, thực chạy ~16:30 — lượt chốt LME/SHFE + chụp nến
+    # ⚠ THỰC TẾ ĐO 01–13/09/2026 (cột fetched_at + lịch sử Actions): GitHub chạy cron
+    # trễ đều 4,5–5 giờ, ngày nào cũng vậy, không sửa được từ phía repo. Vì thế SMM buổi
+    # sáng do trigger Apps Script fetchSMMSang lấy (30 phút/lượt, 9h–12h29).
+    # R19 25/12/2026: chỉ còn 1 lượt dự phòng SMM + 1 lượt chốt, đều thứ 2–6 (máy chủ không
+    # ghi dòng giá cuối tuần). Chạy thêm vẫn vô hại: ghi đè theo ngày, giá rỗng không xoá số cũ.
+    - cron: '45 2 * * 1-5'  # đặt 09:45 VN, thực chạy ~14:30 — dự phòng SMM
+    - cron: '5 5 * * 1-5'  # đặt 12:05 VN, thực chạy ~16:30 — chốt LME/SHFE + chụp nến
     # EastMoney chặn theo IP sau chỉ 1–2 request. Một lượt chạy dài không
     # bao giờ lấy đủ 7 file. Đổi chiến thuật: NHIỀU LƯỢT NGẮN, mỗi lượt
     # vớt vài file còn thiếu (chup-nen.mjs đã xếp thiếu-trước). File đã tươi
@@ -26,9 +23,9 @@ on:
   workflow_dispatch:
 
 jobs:
-  # Lấy giá SMM/LME/SHFE rồi POST vào Apps Script — MỖI NGÀY MỘT LẦN là đủ.
-  # Chạy 6 lần/ngày sẽ ghi đè sheet MARKET_PRICES liên tục, vô ích và gây nhiễu
-  # lịch sử. Nên job này chỉ theo lượt 12:05 (hoặc khi bấm chạy tay).
+  # Lấy giá SMM/LME/SHFE + tỷ giá VCB rồi POST vào Apps Script.
+  # R19 25/12/2026: chạy theo lượt 09:45 (dự phòng), 12:05 (chốt) các ngày thứ 2–6, hoặc khi
+  # bấm chạy tay. Không chạy theo lịch chụp nến 4 giờ để khỏi ghi đè sheet liên tục.
   # R19 25/12/2026: gửi kèm ngày thật của từng giá; job ĐỎ khi cả 3 nguồn worthwill
   # đều không tải được; giá bị Apps Script từ chối hiện thành ::warning::.
   fetch:

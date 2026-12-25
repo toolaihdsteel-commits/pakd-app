@@ -89,7 +89,24 @@ function taoSheet(ten, gid, env) {
 }
 
 export function napGas({ now = vn('2026-12-23'), fx = { usd: 26000, cny: 3600 }, secret = 'bi-mat' } = {}) {
-  const env = { now, fx, urls: [], mang: [], thu: [], log: [], khoa: { dangGiu: false, soLan: 0 } };
+  const env = { now, fx, urls: [], mang: [], thu: [], log: [], khoa: { dangGiu: false, soLan: 0, han: null },
+    flush: [],              // mỗi lần flush: lúc đó có đang giữ khoá không
+    dem: new Map(), demHong: false }; // CacheService: khoá → { v, het }
+
+  // CacheService như thật: có hạn sống (theo đồng hồ giả), giá trị > 100 KB thì ném lỗi.
+  const hong = () => { if (env.demHong) throw new Error('CacheService hỏng'); };
+  const datDem = (k, v, giay = 600) => {
+    if (Buffer.byteLength(String(v), 'utf8') > 100 * 1024) throw new Error('Argument too large: value');
+    env.dem.set(k, { v: String(v), het: env.now + giay * 1000 });
+  };
+  const layDem = (k) => { const x = env.dem.get(k); return x && x.het > env.now ? x.v : null; };
+  const boDem = {
+    get: (k) => { hong(); return layDem(k); },
+    getAll: (ks) => { hong(); return Object.fromEntries(ks.map((k) => [k, layDem(k)]).filter(([, v]) => v !== null)); },
+    put: (k, v, giay) => { hong(); datDem(k, v, giay); },
+    putAll: (o, giay) => { hong(); Object.entries(o).forEach(([k, v]) => datDem(k, v, giay)); },
+    remove: (k) => { hong(); env.dem.delete(k); },
+  };
   const sheets = new Map();
   let gid = 100;
 
@@ -117,18 +134,18 @@ export function napGas({ now = vn('2026-12-23'), fx = { usd: 26000, cny: 3600 },
 
   const doGia = {
     Date: FakeDate,
-    SpreadsheetApp: { openById: () => ss, getActive: () => ss, flush: () => {} },
+    SpreadsheetApp: { openById: () => ss, getActive: () => ss, flush: () => { env.flush.push(env.khoa.dangGiu); } },
     PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => ({ SECRET: secret, ALERT_EMAILS: 'a@example.test' })[k] || null }) },
     LockService: { getScriptLock: () => ({
-      waitLock: () => { if (env.khoa.dangGiu) throw new Error('khoá đang giữ'); env.khoa.dangGiu = true; env.khoa.soLan++; },
+      waitLock: (ms) => { env.khoa.han = ms; if (env.khoa.dangGiu) throw new Error('khoá đang giữ'); env.khoa.dangGiu = true; env.khoa.soLan++; },
       releaseLock: () => { env.khoa.dangGiu = false; },
     }) },
-    CacheService: { getScriptCache: () => { const m = new Map(); return { get: (k) => m.get(k) || null, put: (k, v) => m.set(k, v) }; } },
+    CacheService: { getScriptCache: () => boDem },
     UrlFetchApp: { fetch: traLoi },
     MailApp: { sendEmail: (m) => env.thu.push(m) },
     Logger: { log: (s) => env.log.push(String(s)) },
     ScriptApp: {},
-    ContentService: { MimeType: { JSON: 'json' }, createTextOutput: (s) => ({ noiDung: s, setMimeType() { return this; } }) },
+    ContentService: { MimeType: { JSON: 'json' }, createTextOutput: (s) => ({ noiDung: s, mime: null, setMimeType(m) { this.mime = m; return this; } }) },
     Utilities: { formatDate, sleep: () => {} },
     Session: { getScriptTimeZone: () => 'Asia/Ho_Chi_Minh' },
   };
@@ -159,5 +176,7 @@ export function napGas({ now = vn('2026-12-23'), fx = { usd: 26000, cny: 3600 },
     post(body) { return JSON.parse(GS.doPost({ postData: { contents: JSON.stringify(body) } }).noiDung); },
     store(payload, them = {}) { return this.post({ secret, action: 'storeMarket', by: 'github-actions', payload, ...them }); },
     get(parameter) { return JSON.parse(GS.doGet({ parameter }).noiDung); },
+    /** Đối tượng trả về nguyên bản (soát kiểu nội dung và chuỗi trả thẳng). */
+    getTho(parameter) { return GS.doGet({ parameter }); },
   };
 }

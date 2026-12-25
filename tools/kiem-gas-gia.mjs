@@ -115,7 +115,7 @@ nhom('6. smmDate khác hôm nay', () => {
   const g2 = napGas();
   g2.store({ smm: 18640, smmDate: 'hôm nay', lme: 2615, lmeDate: '2020-01-01', shfe: 18800, shfeDate: '2027-06-01' });
   const d2 = g2.dong().at(-1);
-  ok('ngày sai dạng / quá cũ / tương lai ⇒ coi như không có', d2.smm_cny === 18640 && d2.lme_date === '' && d2.shfe_date === '');
+  ok('ngày LME/SHFE quá cũ / tương lai ⇒ để trống; smmDate sai dạng ⇒ bỏ SMM', d2.smm_cny === '' && d2.lme_date === '' && d2.shfe_date === '');
 });
 
 nhom('7. Ghi đè cùng ngày', () => {
@@ -129,7 +129,7 @@ nhom('7. Ghi đè cùng ngày', () => {
   ok('LME mới đi kèm ngày mới', d.lme_usd === 2630 && d.lme_date === T4 && d.shfe_date === T3);
   g.store({ lme: 2640 });
   d = g.dong().at(-1);
-  ok('LME mới không kèm ngày ⇒ lme_date rỗng', d.lme_usd === 2640 && d.lme_date === '');
+  ok('giá không ngày không đè giá đang có ngày', d.lme_usd === 2630 && d.lme_date === T4, JSON.stringify([d.lme_usd, d.lme_date]));
 });
 
 nhom('8. Sheet tiêu đề cũ 9 cột', () => {
@@ -224,8 +224,8 @@ nhom('12. Cảnh báo', () => {
   g.env.now = vn(T6, '08:00');
   a = [];
   g.GS.alertGiaBiTuChoi_(a);
-  ok('(f) MARKET_LOG hôm qua ⇒ cảnh báo, tối đa 5 mục', a.length === 1 && a[0].includes('7') && a[0].includes('24/12/2026')
-    && (a[0].match(/lme_usd = /g) || []).length === 5, a[0]);
+  ok('(f) MARKET_LOG hôm qua ⇒ cảnh báo gộp theo trường, nêu tổng số dòng', a.length === 1 && a[0].includes('7 dòng') && a[0].includes('24/12/2026')
+    && (a[0].match(/lme_usd = /g) || []).length === 1 && a[0].includes('26007'), a[0]);
   g.env.urls.push(WW([{ date: T4, average: 19080 }]));
   g.GS.checkDailyAlerts();
   ok('checkDailyAlerts gửi thư có cả hai cảnh báo', g.env.thu.length === 1 && g.env.thu[0].htmlBody.includes('không đăng giá ngày')
@@ -419,6 +419,267 @@ nhom('workflow — phiên bản action', () => {
     }
   }
   bang('gặp đủ 4 action', thay.size, 4);
+});
+
+// ── Mốc 3: vá theo rà soát ─────────────────────────────────────────────────
+const MOI4 = ['lme_date', 'shfe_date', 'usd_vcb', 'cny_vcb'];
+const P = { lme: 2615, shfe: 18835, smm: 18640, smmMove: 5, lmeDate: T3, shfeDate: T3, usdVcb: 26100, cnyVcb: 3610 };
+
+nhom('R1a. Cột lạ ở vị trí 10', () => {
+  const g = napGas();
+  g.taoTab('MARKET_PRICES', [[...COT9, 'ghi_chu'], [T3, 2600, 18900, 19080, 10, 2641.8, 26000, 3600, '12:33', 'note']]);
+  g.store(P);
+  bang('4 cột mới nối sau cột lạ', g.tieuDe().join(), [...COT9, 'ghi_chu', ...MOI4].join());
+  const [cu, moi] = g.dong();
+  ok('giá trị vào đúng cột', moi.usd_vcb === 26100 && moi.cny_vcb === 3610 && moi.lme_date === T3 && moi.shfe_date === T3 && moi.ghi_chu === '', JSON.stringify(moi));
+  bang('ghi chú cũ còn nguyên', cu.ghi_chu, 'note');
+});
+
+nhom('R1b. Cột có dữ liệu mà không tiêu đề', () => {
+  const g = napGas();
+  const sh = g.taoTab('MARKET_PRICES', [COT9, [T3, 2600, 18900, 19080, 10, 2641.8, 26000, 3600, '12:33', 'ghi tay', 'x', 'y', 'z']]);
+  sh.datMaxCot(13);
+  g.store(P);
+  bang('tiêu đề mới đặt sau cột cuối có nội dung', g.tieuDe().join(), [...COT9, '', '', '', '', ...MOI4].join());
+  const v = sh.getRange(2, 10, 1, 4).getValues()[0];
+  bang('ghi chú tay còn nguyên', v.join(), 'ghi tay,x,y,z');
+  bang('giá VCB vào đúng cột', g.dong().at(-1).usd_vcb, 26100);
+  const r = g.GS.docGiaThiTruong_(30);
+  ok('cột không tiêu đề không sinh khoá rỗng', r.every((x) => !('' in x)), JSON.stringify(Object.keys(r[0])));
+});
+
+nhom('R1c. Cột mới nằm ở vị trí bất kỳ', () => {
+  const g = napGas();
+  const H = [...COT9, 'cny_vcb', 'ghi_chu', 'usd_vcb', 'shfe_date', 'lme_date'];
+  g.taoTab('MARKET_PRICES', [H, [T3, 2600, 18900, 19080, 10, '', '', '', '12:33', 3600, 'n1', 26000, T3, T3]]);
+  const kq = g.store({ smm: 19100, usdVcb: 29000, cnyVcb: 3610, lme: 2615, lmeDate: T4 });
+  ok('mốc nhảy usd_vcb đọc theo tên', kq.tuChoi.map((x) => x.truong).join() === 'usd_vcb', JSON.stringify(kq.tuChoi));
+  bang('tiêu đề không đổi', g.tieuDe().join(), H.join());
+  let d = g.dong().at(-1);
+  ok('ghi đúng cột', d.cny_vcb === 3610 && d.lme_date === T4 && d.usd_vcb === '' && d.ghi_chu === '', JSON.stringify(d));
+  bang('smm_usd mượn cặp VCB theo tên', d.smm_usd, quy(19100, 3600, 26000));
+  g.store({ usdVcb: 26100, cnyVcb: 3610 });
+  d = g.dong().at(-1);
+  ok('ghi đè cùng ngày đúng cột', g.dong().length === 2 && d.usd_vcb === 26100 && d.lme_date === T4 && d.lme_usd === 2615);
+  const r = g.GS.docGiaThiTruong_(30);
+  ok('đọc: ngày, VCB, cột lạ', r[0].lme_date === T4 && r[0].shfe_date === T3 && r[0].usd_vcb === 26100 && r[1].usd_vcb === 26000 && r[0].ghi_chu === 'n1', JSON.stringify(r[0]));
+});
+
+nhom('R1d. backfill với cột lạ', () => {
+  const g = napGas();
+  g.taoTab('MARKET_PRICES', [[...COT9, 'ghi_chu'], [T3, 2600, 18900, 19080, 10, 2641.8, 26000, 3600, '12:33', 'note', 'khong-tieu-de']]);
+  g.store(P);
+  g.env.urls.push(['price/smm', { data: { historical: [{ date: '2026-12-21', average: 19000, move: 5 }] } }],
+    ['price/', { data: { historical: [] } }], ['westmetall', ''], ['frankfurter', { rates: {} }]);
+  g.GS.backfillMarketHistory();
+  const d = g.dong();
+  ok('không ném lỗi, giữ ghi chú và cột mới', d.length === 3 && d[1].ghi_chu === 'note' && d[2].usd_vcb === 26100 && d[0].usd_vcb === '', JSON.stringify(d));
+});
+
+nhom('R2. smmDate có gửi mà khác hôm nay', () => {
+  for (const ng of ['2024-01-01', '2026/12/23', '2026-12-30', '23-12-2026', T5]) {
+    const g = napGas();
+    g.store({ smm: 18640, smmDate: ng, lme: 2600 });
+    bang(`smmDate=${ng} ⇒ bỏ SMM`, g.dong().at(-1).smm_cny, '');
+  }
+  for (const them of [{}, { smmDate: '' }, { smmDate: null }, { smmDate: T4 }]) {
+    const g = napGas();
+    g.store({ smm: 18640, ...them });
+    bang(`${JSON.stringify(them)} ⇒ nhận`, g.dong().at(-1)?.smm_cny, 18640);
+  }
+});
+
+nhom('R3. MARKET_LOG không ghi lặp trong ngày', () => {
+  const g = napGas();
+  const k1 = g.store({ lme: 26150 }), k2 = g.store({ lme: 26150 });
+  bang('cùng giá ⇒ 1 dòng', g.dong('MARKET_LOG').length, 1);
+  ok('tuChoi vẫn nêu đủ', k1.tuChoi.length === 1 && k2.tuChoi.length === 1);
+  g.store({ lme: 26151 });
+  g.store({ shfe: 99999 });
+  bang('khác giá / khác trường ⇒ ghi', g.dong('MARKET_LOG').length, 3);
+  g.env.now = vn(T5);
+  g.store({ lme: 26150 });
+  bang('sang ngày mới ⇒ ghi lại', g.dong('MARKET_LOG').length, 4);
+  const a = [];
+  g.GS.alertGiaBiTuChoi_(a);
+  ok('email gộp theo trường', a[0].includes('3 dòng') && (a[0].match(/lme_usd = /g) || []).length === 1
+    && a[0].includes('26151') && a[0].includes('shfe_cny = 99999'), a[0]);
+});
+
+nhom('R4. Giá không ngày không đè giá có ngày (cùng ngày)', () => {
+  const g = napGas();
+  g.store({ lme: 3010, lmeDate: T3, shfe: 23000 });
+  g.store({ lme: 3040, shfe: 23100 });
+  const d = g.dong().at(-1);
+  ok('LME giữ cả giá lẫn ngày', d.lme_usd === 3010 && d.lme_date === T3, JSON.stringify(d));
+  bang('giá cũ không có ngày thì vẫn cập nhật', d.shfe_cny, 23100);
+  const g2 = napGas();
+  g2.store({ lme: 3040 });
+  bang('dòng mới vẫn nhận giá không ngày', g2.dong().at(-1).lme_usd, 3040);
+});
+
+nhom('R5. Hướng dẫn mở khoá mốc', () => {
+  const g = napGas();
+  coSheet(g, dong(T3, { smm_cny: 19080 }));
+  const kq = g.store({ smm: 30000, lme: 99999 });
+  const nhay = kq.tuChoi.find((x) => x.truong === 'smm_cny'), khoang = kq.tuChoi.find((x) => x.truong === 'lme_usd');
+  ok('từ chối do nhảy có hướng dẫn + cột + ngày mốc', nhay.lyDo.includes('nếu giá mới mới là giá đúng: gõ giá đúng vào ô smm_cny của dòng ngày 22/12/2026 trong tab MARKET_PRICES') && !/xoá/.test(nhay.lyDo), nhay.lyDo);
+  ok('từ chối do khoảng thì không', !khoang.lyDo.includes('mốc'));
+  g.env.now = vn(T5);
+  const a = [];
+  g.GS.alertGiaBiTuChoi_(a);
+  ok('email có hướng dẫn', a[0].includes('gõ giá đúng vào ô smm_cny của dòng ngày 22/12/2026') && !a[0].includes('xoá'), a[0]);
+});
+
+nhom('R6 + R7. flush trước khi nhả khoá, chờ khoá 30 giây', () => {
+  const g = napGas();
+  g.store({ lme: 2600 });
+  ok('doPost flush khi còn giữ khoá', g.env.flush.length > 0 && g.env.flush.every(Boolean) && !g.env.khoa.dangGiu, JSON.stringify(g.env.flush));
+  const g2 = napGas();
+  g2.store({ lme: 26150 });
+  ok('lượt bị từ chối cũng flush', g2.env.flush.length > 0 && g2.env.flush.every(Boolean));
+  const g3 = napGas({ now: vn(T4, '10:00') });
+  wwNguon(g3, T4);
+  g3.GS.fetchSMMSang();
+  bang('waitLock của trigger', g3.env.khoa.han, 30000);
+});
+
+// ── Mốc 3: bộ đệm đường đọc ────────────────────────────────────────────────
+const HOI = { action: 'market', secret: 'bi-mat' };
+const sua = (g, v) => g.ss.getSheetByName('MARKET_PRICES').getRange(2, 2).setValue(v); // sửa lén ô lme_usd
+
+nhom('C1. Đệm 2 phút', () => {
+  const g = napGas();
+  coSheet(g, dong(T3, { lme_usd: 2600 }));
+  const r1 = g.getTho(HOI);
+  ok('kiểu nội dung JSON', r1.mime === 'json' && JSON.parse(r1.noiDung).ok === true);
+  sua(g, 2700);
+  g.env.now += 60000;
+  ok('trong 120 giây trả bản đệm, đúng chuỗi cũ', g.getTho(HOI).noiDung === r1.noiDung, g.getTho(HOI).noiDung);
+  g.env.now += 61000;
+  bang('quá 120 giây ⇒ đọc lại', g.get(HOI).rows[0].lme_usd, 2700);
+  g.env.now += 1000;
+  g.store({ lme: 2710 });
+  bang('writeMarketRow_ ghi thật ⇒ dữ liệu mới ngay', g.get(HOI).rows[0].lme_usd, 2710);
+  const sai = g.get({ action: 'market', secret: 'sai' });
+  ok('sai secret không được phục vụ từ đệm', sai.ok === false && !sai.rows);
+});
+
+nhom('C2. Dữ liệu > 100 KB cắt khúc', () => {
+  const g = napGas();
+  const ds = Array.from({ length: 1500 }, (_, i) => dong(new Date(Date.UTC(2022, 0, 1 + i)).toISOString().slice(0, 10), { lme_usd: 2000 + i, smm_cny: 19000 }));
+  coSheet(g, ...ds);
+  const s1 = g.getTho({ ...HOI, n: '2000' }).noiDung;
+  ok('dữ liệu > 100 KB, có nhiều khúc', s1.length > 100 * 1024 && g.env.dem.size >= 3, `${s1.length} ký tự, ${g.env.dem.size} khoá`);
+  sua(g, 1111);
+  ok('đọc lại từ đệm nguyên vẹn', g.getTho({ ...HOI, n: '2000' }).noiDung === s1);
+  const khuc = [...g.env.dem.keys()].filter((k) => /^gia:\d+:\d+:[a-z0-9]+:\d+$/.test(k)); // gia:<thế hệ>:<n>:<mã>:<khúc>
+  g.env.dem.delete(khuc.at(-1));
+  ok('thiếu một khúc ⇒ đọc lại sheet', JSON.parse(g.getTho({ ...HOI, n: '2000' }).noiDung).rows.at(-1).lme_usd === 1111);
+});
+
+nhom('C3. CacheService lỗi', () => {
+  const g = napGas();
+  coSheet(g, dong(T3, { lme_usd: 2600 }));
+  g.env.demHong = true;
+  bang('đọc vẫn đúng', g.get(HOI).rows?.[0].lme_usd, 2600);
+  const kq = g.store({ lme: 2610 });
+  ok('ghi vẫn được', kq.ok && kq.ghi === true, JSON.stringify(kq));
+});
+
+nhom('C4. n chuẩn hoá và không lẫn nhau', () => {
+  const g = napGas();
+  coSheet(g, ...Array.from({ length: 40 }, (_, i) => dong(new Date(Date.UTC(2026, 9, 1 + i)).toISOString().slice(0, 10), { lme_usd: 2000 + i })));
+  const so = (n) => g.get(n === undefined ? HOI : { ...HOI, n }).rows.length;
+  bang('mặc định / 5 / 0 / chữ / quá lớn', [so(), so('5'), so('0'), so('abc'), so('999999'), so('-3'), so('5')].join(), '30,5,1,30,40,1,5');
+});
+
+nhom('C5. moi=1 bỏ qua bản đệm và làm mới nó', () => {
+  const g = napGas();
+  coSheet(g, dong(T3, { lme_usd: 2600 }));
+  g.get(HOI);
+  sua(g, 2700);
+  bang('gọi thường ⇒ bản cũ', g.get(HOI).rows[0].lme_usd, 2600);
+  bang('moi=1 ⇒ bản mới', g.get({ ...HOI, moi: '1' }).rows[0].lme_usd, 2700);
+  bang('lần thường kế tiếp ⇒ bản mới', g.get(HOI).rows[0].lme_usd, 2700);
+  const sai = g.get({ action: 'market', secret: 'sai', moi: '1' });
+  ok('moi=1 vẫn phải đúng secret', sai.ok === false && !sai.rows);
+});
+
+// ── Vá rà soát vòng hai ────────────────────────────────────────────────────
+nhom('V1. Làm theo hướng dẫn thì mở khoá được', () => {
+  const g = napGas();
+  const sh = g.taoTab('MARKET_PRICES', [COT, dong(T3, { smm_cny: 19080 }), dong(T4, {})]);
+  bang('giá nhảy bị từ chối', g.store({ smm: 30000 }).tuChoi.length, 1);
+  sh.getRange(2, 4).setValue(30000); // gõ giá đúng vào ô smm_cny của dòng mốc
+  const kq = g.store({ smm: 30000 });
+  ok('sửa ô mốc xong thì lượt kế được nhận', !kq.tuChoi.length && g.dong().at(-1).smm_cny === 30000, JSON.stringify(kq.tuChoi));
+});
+
+nhom('V2. Hai cột trùng tên: đọc và ghi cùng lấy cột đầu', () => {
+  const g = napGas();
+  g.taoTab('MARKET_PRICES', [[...COT, 'usd_vcb', 'lme_usd'], [...dong(T3, { lme_usd: 2600, usd_vcb: 26000, cny_vcb: 3600 }), 'ghi tay', 'phu']]);
+  g.store({ lme: 2615, usdVcb: 26100, cnyVcb: 3610 });
+  const r = g.GS.docGiaThiTruong_(30);
+  ok('đọc đúng cột đầu', r[0].usd_vcb === 26100 && r[1].usd_vcb === 26000 && r[1].lme_usd === 2600, JSON.stringify([r[0].usd_vcb, r[1].usd_vcb, r[1].lme_usd]));
+});
+
+nhom('V3. Tiêu đề lệch hoa thường / thừa khoảng trắng', () => {
+  const g = napGas();
+  const H = [...COT9, ' LME_Date', 'Shfe_Date ', 'USD_VCB ', 'Cny_Vcb', 'Ghi_Chu '];
+  g.taoTab('MARKET_PRICES', [H, [T3, 2600, 18900, 19080, 10, '', '', '', '12:33', T3, T3, 26000, 3600, 'n']]);
+  const kq = g.store({ usdVcb: 29000, cnyVcb: 3610 });
+  bang('không tạo cột mới', g.tieuDe().join(), H.join());
+  ok('mốc đọc từ cột cũ', kq.tuChoi.some((x) => x.truong === 'usd_vcb'), JSON.stringify(kq.tuChoi));
+  const r = g.GS.docGiaThiTruong_(30);
+  ok('khoá JSON là tên chuẩn', r[1].usd_vcb === 26000 && r[1].lme_date === T3 && r[1].shfe_date === T3 && r[0].cny_vcb === 3610
+    && !('USD_VCB ' in r[0]) && 'Ghi_Chu ' in r[0], JSON.stringify(Object.keys(r[0])));
+});
+
+const nhieuDong = (soDong, ghiChu) => [[...COT, 'ghi_chu'], ...Array.from({ length: soDong }, (_, i) =>
+  [...dong(new Date(Date.UTC(2024, 0, 1 + i)).toISOString().slice(0, 10), { lme_usd: 2000 + i, smm_cny: 19000 }), ghiChu(i)])];
+const N = { ...HOI, n: '2000' };
+const laKhuc = (k) => /^gia:\d+:\d+:([a-z0-9]+:)?\d+$/.test(k);
+
+nhom('V4. Chữ tiếng Việt (nhiều byte) vẫn đệm được', () => {
+  const g = napGas();
+  g.taoTab('MARKET_PRICES', nhieuDong(450, () => 'ệữợặẫ'.repeat(40)));
+  const s1 = g.getTho(N).noiDung;
+  ok('dữ liệu đủ lớn', s1.length > 150000 && Buffer.byteLength(s1) > 250000, `${s1.length} ký tự, ${Buffer.byteLength(s1)} byte`);
+  ok('đã đệm', g.env.dem.size > 1, `${g.env.dem.size} khoá; ${g.env.log.filter((x) => x.includes('đệm')).join(' | ')}`);
+  sua(g, 1111);
+  ok('đọc lại từ đệm nguyên vẹn', g.getTho(N).noiDung === s1);
+  const g2 = napGas();
+  g2.taoTab('MARKET_PRICES', nhieuDong(450, () => 'x'.repeat(700)));
+  g2.getTho(N);
+  bang('quá 12 khúc ⇒ không đệm', g2.env.dem.size, 0);
+});
+
+nhom('V5. Không bao giờ ghép lẫn khúc của hai lượt', () => {
+  const g = napGas();
+  g.taoTab('MARKET_PRICES', nhieuDong(600, () => 'y'.repeat(100)));
+  const sA = g.getTho(N).noiDung;                                   // lượt A
+  const mucLuc = [...g.env.dem.keys()].find((k) => !laKhuc(k) && k !== 'gia:gen');
+  const idxA = { ...g.env.dem.get(mucLuc) };
+  const sh = g.ss.getSheetByName('MARKET_PRICES');
+  for (let r = 2; r <= 601; r++) sh.getRange(r, COT.length + 1).setValue('z');
+  const sB = g.getTho({ ...N, moi: '1' }).noiDung;                  // lượt B, ngắn hơn
+  ok('hai lượt khác độ dài khúc', sA !== sB && sA.length - sB.length > 30000, `${sA.length} / ${sB.length}`);
+  g.env.dem.set(mucLuc, idxA);                                      // mục lục của A + khúc của B
+  const s = g.getTho(N).noiDung;
+  ok('trả trọn A hoặc trọn B, không lẫn', s === sA || s === sB, `dài ${s.length}`);
+  const khuc = [...g.env.dem.keys()].filter(laKhuc);
+  for (const k of khuc) g.env.dem.set(k, { ...g.env.dem.get(k), v: g.env.dem.get(k).v.slice(1) });
+  ok('tổng độ dài không khớp ⇒ coi như trượt', g.getTho(N).noiDung === sB);
+});
+
+nhom('workflow — lịch chạy', () => {
+  const yml = fs.readFileSync(new URL('../.github/workflows/market-fetch.yml', import.meta.url), 'utf8').replace(/\r/g, '');
+  const cron = [...yml.matchAll(/^\s*- cron:\s*'([^']+)'/gm)].map((m) => m[1]);
+  bang('đúng ba lịch', cron.join(' | '), '45 2 * * 1-5 | 5 5 * * 1-5 | 0 */4 * * *');
+  const m = yml.match(/github\.event\.schedule != '([^']+)'/);
+  ok('chuỗi trong if: vẫn trùng một cron đang khai', !!m && cron.includes(m[1]), m && m[1]);
+  ok('không còn chú thích lỗi thời', !/12h05 trưa|MỖI NGÀY MỘT LẦN/.test(yml));
 });
 
 console.log(hong ? `\n❌ ${hong} phép kiểm SAI` : '\n✅ Toàn bộ phép kiểm ĐÚNG');

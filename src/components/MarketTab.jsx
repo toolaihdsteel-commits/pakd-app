@@ -1,6 +1,6 @@
 import React from 'react';
 const {useState,useEffect,useRef,useMemo}=React;
-import Chart from 'chart.js/auto';
+import {taiChart} from '../lib/napcham';
 import {fu,fv,parseVNDate} from '../lib/core';
 import {Ic} from './ui';
 import {gopTheoNgay,locPhienSMM,thongKeSMM,sma30TheoPhien,ngayGiaSMM,doCuGia,nhanNgay,tyGiaHien} from '../lib/giathitruong';
@@ -77,7 +77,10 @@ export const MarketTab=({
   // Vẽ biểu đồ: SMM/LME/SHFE quy USD + SMA30 + điểm CIF của mác đang lọc (trong khoảng thời gian chọn)
   useEffect(()=>{
     if(!marketChartRef.current) return;
-    if(typeof Chart==='undefined'||!marketRows.length) return;
+    if(!marketRows.length) return;
+    let huy=false;
+    taiChart().then(Chart=>{
+    if(huy||!marketChartRef.current) return;
     try{
       const num=v=>{const f=parseFloat(v);return isNaN(f)?null:f;};
       const labels=marketRows.map(r=>String(r.date).slice(0,10));
@@ -111,6 +114,8 @@ export const MarketTab=({
             tooltip:{callbacks:{label:c=>c.raw&&c.raw.spec?`CIF ${fv(c.raw.y)} $/t — ${c.raw.spec}`:`${c.dataset.label}: ${fv(c.parsed.y)} $/t`}}},
           scales:{x:{ticks:{font:{size:9},maxTicksLimit:14}},y:{ticks:{font:{size:9},callback:v=>fv(v)},title:{display:true,text:'USD/tấn',font:{size:10}}}}}});
     }catch(err){console.error('Lỗi vẽ biểu đồ thị trường:',err);}
+    },()=>{}); // lỗi tải đã báo ở BaoBanMoi
+    return()=>{huy=true;};
   },[marketRows,allRawImportPrices,marketAlloy,smmFactor,smmExVat]);
   // Dòng mới nhất + ngày thật của giá SMM trên dòng đó (cho nhãn đầu trang và thẻ giá)
   const bayGio=Date.now();
@@ -129,7 +134,7 @@ export const MarketTab=({
             {marketData[0]&&(cuSMM.cu
               ?<span className="tag to" style={{fontSize:'.66rem'}}>⚠ SMM còn giá ngày {nhanNgay(cuSMM.ngay)} (cũ {cuSMM.soPhien} phiên)</span>
               :<span className="tag tg" style={{fontSize:'.66rem'}}>✓ Giá ngày {marketData[0].date}</span>)}
-            <button className="btn btn-ghost btn-sm" onClick={loadMarket}><Ic.Refresh/> Tải lại giá</button>
+            <button className="btn btn-ghost btn-sm" onClick={()=>loadMarket(true)}><Ic.Refresh/> Tải lại giá</button>
           </div>
         </div>
 

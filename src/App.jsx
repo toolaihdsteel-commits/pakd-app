@@ -1,18 +1,15 @@
 import React from 'react';
 const {useState,useEffect,useRef,useMemo,useCallback,Component}=React;
-import Chart from 'chart.js/auto';
 import {bienTheKhoa,khoaSku,nhanSku} from './lib/chuanhoa';
 import {PADangDungBar,docPADangDung,ghiPADangDung,dauPA,ngayGioPA,ngayNganPA,tuoiPA} from './components/PADangDung';
 import {tenNguoiCho,giaNhapNhom,skuCuaNhom,taoEffQ,sanTruocCuaNhom,ALLOYS,COMBINING,DEFAULT_MGMT_GROUPS,GSHEET_CASHFLOW,GSHEET_FLOOR_HISTORY,GSHEET_INVENTORY,GSHEET_LIMITS,GSHEET_MINSTOCK,GSHEET_PO,GSHEET_UPDATED_IMPORT,LENGTHS,TEMPERS,THICKS,WIDTHS,approvalProgress,findByPin,hashPin,pinMatches,calcFinance,calcInventoryValue,calcFloorPricePerSku,calcInvoice,calcLanded,calcMgmtGroups,calcProductBreakdown,calcSkuBlend,coatingFromGSheet,defInputs,defInventory,defLimits,defMinStock,defProducts,defSP,defUpdatedImport,expandWildcardProducts,fetchCsv,fetchText,filterLatestUIP,filterPrevWeekUIP,findUpdatedImportPrice,fu,fv,groupBySku,normThick,parseCsv,parsePOData,parseVNDate,pn,sha256,skuKey,skuKeyNorm,skuLabel,stepOf,stripVN,uid,weightedAvg} from './lib/core';
 import {getCurrentWeekLabel,matchWeekLabel,parseCashFlowCSV} from './lib/cashflow';
 import {FilterBar,Ic,LimitBar,SkuLabelCell,SkuSel} from './components/ui';
-import {CashFlowTab} from './components/CashFlowTab';
-import {MarketTab} from './components/MarketTab';
-import {EastMoneyChart} from './components/EastMoneyChart';
-import {datGasUrl} from './lib/eastmoney';
+import {CashFlowTab,EastMoneyChart,KhungTab,MarketTab,datGasUrl,taiChart} from './lib/napcham';
 import {ApprovalModal,ApproverAddForm,PinPromptModal,PinSetupForm} from './components/pin';
 import {useIsMobile} from './lib/mobile';
-import {gopTheoNgay,locPhienSMM,ngayGiaSMM,doCuGia,nhanNgay,tyGiaHien} from './lib/giathitruong';
+import {taoGopGoi} from './lib/giathitruong';
+import {GiaHomNayCEO} from './components/GiaHomNayCEO';
 import {MobileBottomNav,MobileHeader,MobileMoreSheet} from './components/MobileNav';
 // ─── APP ──────────────────────────────────────────────────────
 const App=()=>{
@@ -633,22 +630,23 @@ const App=()=>{
   // ═══ GĐ3a: GIÁ THỊ TRƯỜNG (LME/SHFE/SMM + tỷ giá) — đọc tab MARKET_PRICES qua Apps Script ═══
   const [marketData,setMarketData]=useState([]);   // rows mới nhất trước: {date,lme_usd,shfe_cny,smm_cny,smm_move,smm_usd,usd_vnd,cny_vnd}
   const [marketErr,setMarketErr]=useState(null);
-  const loadMarket=useCallback(async()=>{
+  // Gộp lời gọi trùng lúc mở app (effect + Sync All); khoá = 'url|secret'
+  const gopGiaRef=useRef(null);
+  if(!gopGiaRef.current) gopGiaRef.current=taoGopGoi(async(khoa,epBuoc)=>{
+    const i=khoa.indexOf('|');
+    const res=await fetch(`${khoa.slice(0,i)}?action=market&secret=${encodeURIComponent(khoa.slice(i+1))}&n=400${epBuoc?'&moi=1':''}`); // moi=1: bỏ qua bộ đệm phía máy chủ
+    const d=await res.json();
+    if(!d.ok) throw new Error(d.error||'?');
+    return d;
+  });
+  const loadMarket=useCallback(async(epBuoc)=>{
     if(!gasConfig.url) return;
     try{
-      const res=await fetch(`${gasConfig.url}?action=market&secret=${encodeURIComponent(gasConfig.secret||'')}&n=400`);
-      const d=await res.json();
-      if(d.ok){setMarketData(d.rows||[]);setMarketErr(null);}
-      else setMarketErr(d.error||'?');
+      const d=await gopGiaRef.current(`${gasConfig.url}|${gasConfig.secret||''}`,epBuoc===true);
+      setMarketData(d.rows||[]);setMarketErr(null);
     }catch(e){setMarketErr(e.message);}
   },[gasConfig.url,gasConfig.secret]);
   useEffect(()=>{loadMarket();},[loadMarket]);
-  // Bảng GĐ: gộp dòng trùng ngày (mới nhất trước) + đánh dấu phiên SMM thật
-  const ceoGia=useMemo(()=>{
-    const ds=gopTheoNgay([...marketData].reverse());
-    const phienDS=locPhienSMM(ds);
-    return {rows:ds.reverse(),phien:new Set(phienDS),ngaySMM:r=>ngayGiaSMM(r,phienDS)};
-  },[marketData]);
   // ═══ GĐ3b: BẢNG GIÁM ĐỐC (mobile/PWA) — bật khi URL có #ceo ═══
   const [ceoView,setCeoView]=useState(()=>typeof location!=='undefined'&&location.hash==='#ceo');
   useEffect(()=>{
@@ -1685,7 +1683,9 @@ ${e.message}`);
 
   useEffect(()=>{
     if(!result||!chartRef.current) return;
-    if(typeof Chart==='undefined'){console.warn('Chart.js chưa được tải - bỏ qua vẽ biểu đồ');return;}
+    let huy=false;
+    taiChart().then(Chart=>{
+    if(huy||!chartRef.current) return;
     try{
     if(chartInst.current) chartInst.current.destroy();
     const labels=result.blends.map(b=>`${b.alloy} ${b.temper} ${b.thickness}mm`);
@@ -1695,6 +1695,8 @@ ${e.message}`);
       {label:'Giá bán KH',data:result.blends.map(b=>b.sellPrice||0),backgroundColor:'#15803d',borderRadius:3},
     ]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:true,position:'bottom',labels:{color:'#1e293b',font:{size:10,weight:'bold'},padding:8,usePointStyle:true}},tooltip:{callbacks:{label:c=>c.dataset.label+': '+fv(c.parsed.y)+' đ/kg'}}},scales:{x:{grid:{color:'#e2e8f0'},ticks:{color:'#334155',font:{size:9}}},y:{grid:{color:'#e2e8f0'},beginAtZero:false,ticks:{color:'#334155',font:{size:9},callback:v=>fv(v)}}}}});
     }catch(err){console.error('Lỗi vẽ biểu đồ Chart.js:',err);}
+    },()=>{}); // lỗi tải đã báo ở BaoBanMoi
+    return()=>{huy=true;};
   },[result]);
 
   const addProduct=()=>setProducts(p=>[...p,{id:uid(),alloy:'A1050',temper:'H14',thickness:'1.0',width:'1200',length:'C',coating:'KP',qtyKg:1000,priceFC:3870}]);
@@ -2209,28 +2211,7 @@ URL.revokeObjectURL(url);
             </div>
 
             {/* GIÁ HÔM NAY */}
-            {ceoGia.rows[0]&&(
-              <div style={{background:'#fff',borderRadius:12,padding:'13px 15px',marginBottom:10}}>
-                <div onClick={()=>setCeoOpen(p=>({...p,price:!p.price}))} style={{fontSize:'.66rem',fontWeight:900,color:'#64748b',marginBottom:5,cursor:'pointer',display:'flex',justifyContent:'space-between'}}><span>📈 GIÁ NHÔM {ceoGia.rows[0].date}</span><span style={{color:'#2563eb'}}>{ceoOpen.price?'▲ thu gọn':'▼ 7 ngày'}</span></div>
-                <div style={{display:'flex',gap:14,flexWrap:'wrap',fontSize:'.78rem',fontWeight:800}}>
-                  <span>SMM A00: <b className="mono">{fv(ceoGia.rows[0].smm_cny)} ¥/t</b>{(()=>{const g=doCuGia('smm',ceoGia.ngaySMM(ceoGia.rows[0]),Date.now());return g.cu?<span style={{color:'#d97706',fontSize:'.64rem'}}> (ngày {nhanNgay(g.ngay)})</span>:null;})()}{(()=>{const m=ceoGia.phien.has(ceoGia.rows[0])&&parseFloat(ceoGia.rows[0].smm_move);return m?<b style={{color:m>0?'#dc2626':'#16a34a',fontSize:'.68rem'}}> {m>0?'▲+':'▼'}{fv(m)}</b>:null;})()}</span>
-                  <span>LME{ceoGia.rows[0].lme_date?` (${nhanNgay(ceoGia.rows[0].lme_date)})`:''}: <b className="mono">{fv(ceoGia.rows[0].lme_usd)} $/t</b></span>
-                  {(()=>{const h=tyGiaHien(ceoGia.rows[0],'usd');return <span title={h.nguon==='vcb'?'Vietcombank chuyển khoản':h.nguon==='tt'?'tỷ giá giữa thị trường':undefined}>USD: <b className="mono">{fv(h.v??'')}</b></span>;})()}
-                </div>
-                {ceoOpen.price&&(
-                  <table style={{width:'100%',marginTop:7,borderTop:'1px dashed #e2e8f0',paddingTop:6,fontSize:'.66rem',fontWeight:700,borderCollapse:'collapse'}}>
-                    <thead><tr style={{color:'#94a3b8',textAlign:'right'}}><td style={{textAlign:'left'}}>Ngày</td><td>SMM ¥/t</td><td>±</td><td>LME $/t</td></tr></thead>
-                    <tbody>{ceoGia.rows.slice(0,7).map((r,i)=>{const coPhien=ceoGia.phien.has(r);const m=coPhien?(parseFloat(r.smm_move)||0):0;const nSMM=coPhien?'':nhanNgay(ceoGia.ngaySMM(r));return (
-                      <tr key={i} style={{borderTop:'1px solid #f1f5f9',textAlign:'right'}}>
-                        <td style={{textAlign:'left',padding:'2px 0'}}>{String(r.date).slice(5)}</td>
-                        <td className="mono" style={coPhien?undefined:{color:'#94a3b8'}} title={nSMM?`giá SMM ngày ${nSMM}`:undefined}>{fv(r.smm_cny)}</td>
-                        <td className="mono" style={{color:m>0?'#dc2626':m<0?'#16a34a':'#94a3b8'}}>{m>0?'+':''}{m?fv(m):'—'}</td>
-                        <td className="mono">{fv(r.lme_usd)}</td>
-                      </tr>);})}</tbody>
-                  </table>
-                )}
-              </div>
-            )}
+            <GiaHomNayCEO marketData={marketData} mo={ceoOpen.price} onDoi={()=>setCeoOpen(p=>({...p,price:!p.price}))}/>
 
             {/* PA CHỜ KÝ */}
             <div style={{background:'#fff',borderRadius:12,padding:'13px 15px'}}>
@@ -3662,8 +3643,8 @@ URL.revokeObjectURL(url);
         )}
 
         {/* ════ TAB THỊ TRƯỜNG + BIỂU ĐỒ KỸ THUẬT (tách ra components/) ════ */}
-        {tab==='market'&&<MarketTab marketData={marketData} marketErr={marketErr} loadMarket={loadMarket} allRawImportPrices={allRawImportPrices} inputs={inputs} setInputs={setInputs} setProducts={setProducts} scenarios={scenarios} setScenarios={setScenarios} saveScenario={saveScenario} setTab={setTab} bg1={bg1} bg2={bg2} border2={border2}/>}
-        {tab==='techchart'&&<EastMoneyChart marketData={marketData} bg1={bg1} bg2={bg2} border2={border2}/>}
+        {tab==='market'&&<KhungTab nen={bg1}><MarketTab marketData={marketData} marketErr={marketErr} loadMarket={loadMarket} allRawImportPrices={allRawImportPrices} inputs={inputs} setInputs={setInputs} setProducts={setProducts} scenarios={scenarios} setScenarios={setScenarios} saveScenario={saveScenario} setTab={setTab} bg1={bg1} bg2={bg2} border2={border2}/></KhungTab>}
+        {tab==='techchart'&&<KhungTab nen={bg1}><EastMoneyChart marketData={marketData} bg1={bg1} bg2={bg2} border2={border2}/></KhungTab>}
         {/* ════ TAB FLOOR HISTORY ════ */}
         {tab==='floorhistory'&&(
           <div className="scrollbox tab-page" style={{flex:1,padding:'18px',overflowY:'auto',background:bg1}}>
@@ -3817,7 +3798,7 @@ URL.revokeObjectURL(url);
           </div>
         )}
 
-        {tab==='cashflow'&&<CashFlowTab result={result} inputs={inputs} cashFlowData={cashFlowData} cfMode={cfMode} setCFMode={setCFMode} cfManualWeek={cfManualWeek} setCFManualWeek={setCFManualWeek} limitsData={limitsData} syncGoogleSheet={syncGoogleSheet} dbStatus={dbStatus} ghVerified={ghVerified} bg1={bg1} bg2={bg2} border1={border1} border2={border2}/>}
+        {tab==='cashflow'&&<KhungTab nen={bg1}><CashFlowTab result={result} inputs={inputs} cashFlowData={cashFlowData} cfMode={cfMode} setCFMode={setCFMode} cfManualWeek={cfManualWeek} setCFManualWeek={setCFManualWeek} limitsData={limitsData} syncGoogleSheet={syncGoogleSheet} dbStatus={dbStatus} ghVerified={ghVerified} bg1={bg1} bg2={bg2} border1={border1} border2={border2}/></KhungTab>}
 
         {/* ════ TAB PO ĐÃ KÝ ════ */}
         {tab==='po'&&(

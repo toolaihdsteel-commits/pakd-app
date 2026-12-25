@@ -28,7 +28,9 @@ const TOI_DA_LUU = 900;                    // số nến lưu vào sessionStorag
 const PB_CACHE = 'v5';   // v3: 15/60 chuyển nguồn Sina · v4: 15p ghép trends2 EastMoney (17/11) · v5: 60p cũng ghép trends2
 
 export const MA_NHOM = [
-  { ma: 'alm', ten: 'Nhôm Thượng Hải A00', lo: 5,  buocGia: 5 },
+  // khoang (tuỳ chọn) = khoảng giá hợp lý ¥/tấn, lưới cuối của locNenHopLe; cùng
+  // khoảng với chốt chặn shfe_cny phía Apps Script.
+  { ma: 'alm', ten: 'Nhôm Thượng Hải A00', lo: 5,  buocGia: 5, khoang: [8000, 45000] },
   { ma: 'aom', ten: 'Alumina (oxit nhôm)', lo: 20, buocGia: 1 },
   { ma: 'adm', ten: 'Hợp kim nhôm đúc',    lo: 10, buocGia: 5 },
 ];
@@ -165,7 +167,7 @@ export function saiThangGiaCheo(nen, nenNgay) {
  * Ném lỗi nếu nguồn hỏng quá nặng — để layNen lùi tiếp xuống lớp dưới thay vì
  * vẽ ra một biểu đồ sai.
  */
-export function locNenHopLe(nen, { lo = 5, ten = 'nguồn', nenNgay } = {}) {
+export function locNenHopLe(nen, { lo = 5, ten = 'nguồn', nenNgay, khoang } = {}) {
   const hopLe = [];
   const boDi = [];
   // Giá suy ra từ giá trị giao dịch — độc lập hoàn toàn với open/high/low/close
@@ -175,9 +177,12 @@ export function locNenHopLe(nen, { lo = 5, ten = 'nguồn', nenNgay } = {}) {
   }
   const moc = trungVi(suyRa);
   const lech = moc == null && nenNgay ? saiThangGiaCheo(nen, nenNgay) : null;
+  // Không còn tham chiếu nào → chỉ còn khoảng giá tuyệt đối của mã (nếu có khai)
+  const tuyetDoi = moc == null && lech == null ? khoang : null;
 
   for (const n of nen) {
     if (!nenCoBanDung(n) || lech?.has(n)) { boDi.push(n); continue; }
+    if (tuyetDoi && (n.close < tuyetDoi[0] || n.close > tuyetDoi[1])) { boDi.push(n); continue; }
     if (moc != null) {
       const r = n.close / moc;
       if (r > BIEN_DO || r < 1 / BIEN_DO) { boDi.push(n); continue; }
@@ -370,14 +375,14 @@ try {
   }
 } catch { /* chế độ riêng tư / không có sessionStorage */ }
 
-function docSS(khoa, lo = 5) {
+function docSS(khoa, lo = 5, khoang) {
   try {
     const s = sessionStorage.getItem(`em:${PB_CACHE}:${khoa}`);
     if (!s) return null;
     const g = JSON.parse(s);
     if (Date.now() - g.luc >= TTL_SS) return null;
     // Cache phiên có thể đã lưu bản hỏng từ trước khi có locNenHopLe → soi lại.
-    if (g.kieu !== 'trongNgay') locNenHopLe(g.nen || [], { lo, ten: 'dữ liệu phiên trước' });
+    if (g.kieu !== 'trongNgay') locNenHopLe(g.nen || [], { lo, khoang, ten: 'dữ liệu phiên trước' });
     return g;
   } catch { return null; }
 }
@@ -453,7 +458,7 @@ async function taiMotAnh(goc, ma, khungK) {
   if (!g?.nen?.length) throw new Error('Ảnh chụp tĩnh rỗng');
   // Ảnh chụp tĩnh là lớp cuối — nếu nó hỏng thì không còn gì đỡ phía sau, nên
   // phải soi kỹ nhất. Thà báo "chưa có ảnh chụp" còn hơn vẽ ra giá sai.
-  const q = locNenHopLe(g.nen, { lo: timMa(ma).lo, ten: 'ảnh chụp tĩnh' });
+  const q = locNenHopLe(g.nen, { lo: timMa(ma).lo, khoang: timMa(ma).khoang, ten: 'ảnh chụp tĩnh' });
   return { ...g, nen: q.nen, kieu: khungK === 'trends' ? 'trongNgay' : 'nen' };
 }
 
@@ -479,7 +484,7 @@ const CHO_THAM_CHIEU = 4000;
 export async function nenNgayThamChieu(ma) {
   try {
     const khoa = `${ma}:101`;
-    const san = ram.get(khoa)?.goi?.nen || docSS(khoa, timMa(ma).lo)?.nen;
+    const san = ram.get(khoa)?.goi?.nen || docSS(khoa, timMa(ma).lo, timMa(ma).khoang)?.nen;
     if (san?.length) return san;
     const nho = nhoThamChieu.get(ma);
     if (nho && Date.now() - nho.luc < TTL_THAM_CHIEU) return nho.nen;
@@ -519,7 +524,8 @@ async function taiNenSina(ma, khungK, signal, { lamSach = false } = {}) {
     : nenTuSina(d.nen);
   // Sina không có turnover → thang giá soi bằng nến NGÀY; không lấy được nến
   // ngày thì chỉ soi phần cơ bản và báo cho người dùng biết.
-  const q = locNenHopLe(nen, { lo: timMa(ma).lo, ten: 'Sina', nenNgay: await huaNgay });
+  const { lo, khoang } = timMa(ma);
+  const q = locNenHopLe(nen, { lo, khoang, ten: 'Sina', nenNgay: await huaNgay });
   return { ten: d.ten || 'Nhôm SHFE (Sina)', nen: q.nen, kieu: 'nen',
     ...(q.cheo ? {} : { canhBao: CHUA_DOI_CHIEU }) };
 }
@@ -598,7 +604,7 @@ export async function layNen(ma, khungK, { signal, boQuaCache = false } = {}) {
       ? `${tenNguon} trả về dữ liệu sai (${e.message})`
       : `${tenNguon} không phản hồi (${e.message})`;
 
-    const ss = docSS(khoa, timMa(ma).lo);
+    const ss = docSS(khoa, timMa(ma).lo, timMa(ma).khoang);
     if (ss?.nen?.length) {
       return { ...ss, nguon: 'phien', canhBao: `${viSao} — đang dùng dữ liệu đã tải trước đó.` };
     }

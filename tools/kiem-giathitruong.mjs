@@ -6,7 +6,7 @@
 // Chạy:  npx vite-node tools/kiem-giathitruong.mjs
 import {
   gopTheoNgay, laPhienSMM, locPhienSMM, thongKeSMM, sma30TheoPhien,
-  ngayMongDoi, doCuGia, nhanNgay, ngayGiaSMM, tyGiaHien,
+  ngayMongDoi, doCuGia, nhanNgay, ngayGiaSMM, tyGiaHien, taoGopGoi,
 } from '../src/lib/giathitruong.js';
 
 let hong = 0;
@@ -142,6 +142,35 @@ ok('có tỷ giá VCB đúng ngày → nguồn vcb', tg({ usd_vcb: 26100, usd_vn
 ok('_vcb rỗng → giữa thị trường', tg({ cny_vcb: '', cny_vnd: '3650' }, 'cny') === '{"v":3650,"nguon":"tt"}');
 ok('máy chủ cũ không có trường _vcb → giữa thị trường', tg({ usd_vnd: 26050 }, 'usd') === '{"v":26050,"nguon":"tt"}');
 ok('không có gì → null', tg({ usd_vcb: 0, usd_vnd: '' }, 'usd') === '{"v":null,"nguon":""}');
+
+console.log('── Gộp lời gọi tải giá ──');
+{
+  let gio = 0, so = 0, loiKe = false;
+  const fn = async (khoa) => { const lan = ++so; await null; if (loiKe) throw new Error('mạng'); return `${khoa}#${lan}`; };
+  const goi = taoGopGoi(fn, { bayGio: () => gio });
+  const a = goi('k'), b = goi('k');
+  ok('hai lời gọi liền nhau cùng khoá → dùng chung promise, fn chạy 1 lần', a === b && so === 1 && await a === 'k#1' && await b === 'k#1');
+  gio = 14999;
+  ok('xong rồi, trong 15 giây → không gọi lại', await goi('k') === 'k#1' && so === 1);
+  gio = 15000;
+  ok('quá 15 giây → gọi lại', await goi('k') === 'k#2' && so === 2);
+  ok('epBuoc → gọi lại dù còn trong hạn', await goi('k', true) === 'k#3' && so === 3);
+  const c = goi('k', true), d = goi('k', true);
+  ok('đang dở mà epBuoc → vẫn dùng chung promise', c === d && so === 4 && await d === 'k#4');
+  loiKe = true;
+  const e = await goi('k', true).catch((x) => x.message);
+  loiKe = false;
+  ok('lỗi → không nhớ (kể cả kết quả cũ), lần sau gọi lại', e === 'mạng' && await goi('k') === 'k#6' && so === 6);
+  ok('đổi khoá → gọi mới', await goi('m') === 'm#7' && so === 7);
+  ok('  …và chỉ nhớ khoá mới', await goi('k') === 'k#8' && so === 8);
+  const thay = [];
+  const goiEp = taoGopGoi(async (khoa, epBuoc) => { thay.push(epBuoc); }, { bayGio: () => gio });
+  await goiEp('k'); await goiEp('k', true);
+  ok('fn biết lời gọi có ép buộc không (để gửi moi=1)', thay.join() === 'false,true', thay.join());
+  const cu = goi('x'); const moi = goi('y');
+  await cu; await moi;
+  ok('lời gọi khoá cũ xong muộn không đè khoá mới', await goi('y') === 'y#10' && so === 10);
+}
 
 console.log(hong ? `\n${hong} phép kiểm SAI` : '\nToàn bộ phép kiểm ĐÚNG');
 process.exit(hong ? 1 : 0);

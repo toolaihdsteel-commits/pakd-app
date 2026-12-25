@@ -116,6 +116,24 @@ export const tyGiaHien = (r, loai) => {
   return tt > 0 ? { v: tt, nguon: 'tt' } : { v: null, nguon: '' };
 };
 
+/**
+ * Gộp lời gọi trùng: cùng khoá đang dở → chung promise (kể cả epBuoc); vừa THÀNH
+ * CÔNG dưới ttlMs và không epBuoc → trả lại kết quả đó; lỗi thì không nhớ.
+ * Chỉ nhớ khoá gần nhất.
+ */
+export const taoGopGoi = (fn, { ttlMs = 15000, bayGio = () => Date.now() } = {}) => {
+  let nho = null; // { khoa, hua, xongLuc }
+  return (khoa, epBuoc = false) => {
+    if (nho?.khoa === khoa && (nho.xongLuc == null || (!epBuoc && bayGio() - nho.xongLuc < ttlMs))) return nho.hua;
+    const muc = { khoa, xongLuc: null };
+    muc.hua = new Promise((r) => r(fn(khoa, epBuoc))).then(
+      (kq) => { muc.xongLuc = bayGio(); return kq; },
+      (e) => { if (nho === muc) nho = null; throw e; });
+    nho = muc;
+    return muc.hua;
+  };
+};
+
 export const nhanNgay = (iso) => {
   const m = /^\d{4}-(\d{2})-(\d{2})/.exec(String(iso || ''));
   return m ? `${m[2]}/${m[1]}` : '';
