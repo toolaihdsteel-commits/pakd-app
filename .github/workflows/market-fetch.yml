@@ -97,7 +97,10 @@ jobs:
                   'smm': num(smm and smm.get('average')), 'smmMove': num(smm and smm.get('move')),
                   'lme': num(lme and (lme.get('average') or lme.get('end'))),
                   'shfe': num(shfe and (shfe.get('close_price') or shfe.get('settlement_price'))),
+                  # R19 25/12/2026: tỷ giá VCB vào cột riêng usd_vcb / cny_vcb. Vẫn gửi usd / cny
+                  # để bản Apps Script cũ còn hiểu trong lúc chưa deploy bản mới.
                   'usd': usd, 'cny': cny,
+                  'usdVcb': usd, 'cnyVcb': cny,
                   'smmDate': ngay(smm), 'lmeDate': ngay(lme), 'shfeDate': ngay(shfe),
               },
           }
@@ -144,8 +147,8 @@ jobs:
       # đẩy bằng token mặc định — không có gì để hết hạn.
       # Ai đọc nhánh này: taiTinh trong src/lib/eastmoney.js. Đổi tên nhánh thì
       # phải đổi cả ở đó (tools/kiem-nhanhnen.mjs khoá việc này).
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
       - name: Nạp ảnh nến đã có từ nhánh market-data

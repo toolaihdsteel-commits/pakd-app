@@ -238,8 +238,10 @@ function doPost(e){
     if (body.action === 'storeMarket'){ // GĐ3a plan B: GitHub Actions kéo giá rồi đẩy vào đây
       const p = body.payload || {};
       // R19 25/12/2026: soSach_ hiểu "23,500"; kèm ngày thật của từng giá; trả nguyên kết quả (ghi, msg, tuChoi).
+      // Tỷ giá gửi qua đây là VCB ⇒ cột usd_vcb / cny_vcb. Workflow bản cũ chỉ gửi usd / cny — cũng là VCB.
+      const coVcb = 'usdVcb' in p || 'cnyVcb' in p;
       return json_(writeMarketRow_({ lme: soSach_(p.lme), shfe: soSach_(p.shfe), smm: soSach_(p.smm), smmMove: soSach_(p.smmMove),
-        usd: soSach_(p.usd), cny: soSach_(p.cny), smmDate: p.smmDate, lmeDate: p.lmeDate, shfeDate: p.shfeDate }, 'github-actions'));
+        usdVcb: soSach_(coVcb ? p.usdVcb : p.usd), cnyVcb: soSach_(coVcb ? p.cnyVcb : p.cny), smmDate: p.smmDate, lmeDate: p.lmeDate, shfeDate: p.shfeDate }, 'github-actions'));
     }
     if (body.action === 'version')           return json_({ ok: true, msg: 'Apps Script ' + PHIEN_BAN, phienBan: PHIEN_BAN });
     return json_({ ok: false, error: 'Action không hợp lệ: ' + body.action + ' [Apps Script ' + PHIEN_BAN + ']' });
@@ -668,18 +670,23 @@ function alertPendingPA_(alerts){
 // ═══════════════════ GĐ3a: GIÁ THỊ TRƯỜNG (LME / SHFE / SMM) + TỶ GIÁ ═══════════════════
 // Nguồn chính: worthwillaluminium.com/api/price/{smm|lme|shfe} (miễn phí, JSON sạch).
 // Dự phòng: LME → westmetall.com ; SHFE → shfe.com.cn .dat. SMM miễn phí chỉ có nguồn chính.
-// Tỷ giá USD/CNY: XML công khai Vietcombank.
+// Tỷ giá (R19 25/12/2026) — HAI cặp cột, không nguồn nào đè nguồn nào:
+//   usd_vnd / cny_vnd : CHỈ đường Apps Script (fetchFxRates_: GOOGLEFINANCE, dự phòng er-api — giữa thị trường).
+//   usd_vcb / cny_vcb : CHỈ storeMarket (giá Transfer Vietcombank do GitHub Actions gửi; Apps Script không
+//                       tự gọi VCB được vì portal treo với IP Google).
 // Script properties (tùy chọn): CIF_ALERT_PCT — ngưỡng %% premium đợt mới vượt TB các đợt trước thì cảnh báo (mặc định 10).
 const MARKET_SHEET = 'MARKET_PRICES';
 const WW_API = 'https://www.worthwillaluminium.com/api/price/';
 // ── R19 25/12/2026: cột sheet giá + chốt chặn trước khi ghi ──
-// 9 cột cũ GIỮ NGUYÊN THỨ TỰ (nhiều hàm tra theo chỉ số); ngày thật của giá LME/SHFE nối ở CUỐI.
+// 9 cột cũ GIỮ NGUYÊN THỨ TỰ (nhiều hàm tra theo chỉ số); cột mới chỉ nối ở CUỐI.
 const COT_GIA = ['date', 'lme_usd', 'shfe_cny', 'smm_cny', 'smm_move', 'smm_usd', 'usd_vnd', 'cny_vnd', 'fetched_at',
-                 'lme_date', 'shfe_date'];
+                 'lme_date', 'shfe_date', 'usd_vcb', 'cny_vcb'];
+const CAP_TY_GIA = [['usd_vnd', 'cny_vnd'], ['usd_vcb', 'cny_vcb']]; // theo thứ tự ưu tiên khi tính smm_usd
 const KHOANG_GIA = { lme_usd: [1000, 8000], shfe_cny: [8000, 45000], smm_cny: [8000, 45000],
-                     smm_move: [-3000, 3000], usd_vnd: [20000, 40000], cny_vnd: [2500, 6000] };
+                     smm_move: [-3000, 3000], usd_vnd: [20000, 40000], cny_vnd: [2500, 6000],
+                     usd_vcb: [20000, 40000], cny_vcb: [2500, 6000] };
 // Lệch tối đa so với giá khác rỗng gần nhất trong 10 ngày lịch (smm_move không kiểm nhảy).
-const NHAY_TOI_DA = { lme_usd: 0.20, shfe_cny: 0.20, smm_cny: 0.20, usd_vnd: 0.08, cny_vnd: 0.08 };
+const NHAY_TOI_DA = { lme_usd: 0.20, shfe_cny: 0.20, smm_cny: 0.20, usd_vnd: 0.08, cny_vnd: 0.08, usd_vcb: 0.08, cny_vcb: 0.08 };
 const MARKET_LOG_SHEET = 'MARKET_LOG';
 const MARKET_LOG_TOI_DA = 500;
 
@@ -813,7 +820,7 @@ function fetchMarketPrices(){
   Logger.log('KẾT QUẢ: LME=' + lmeCash + ' SHFE=' + shfeClose + ' SMM=' + smmAvg + ' USD=' + fx.usd + ' CNY=' + fx.cny + ' — ' + kq.msg + ' — tổng ' + Math.round((Date.now() - t0) / 1000) + 's');
 }
 
-// Sheet tiêu đề cũ 9 cột ⇒ thêm tên cột còn thiếu ở hàng 1, không đụng dữ liệu. Trả số cột được phép ghi.
+// Sheet tiêu đề cũ (9 hoặc 11 cột) ⇒ thêm tên cột còn thiếu ở hàng 1, không đụng dữ liệu. Trả số cột được phép ghi.
 function damBaoCotGia_(sh){
   const thieu = COT_GIA.length - sh.getMaxColumns();
   if (thieu > 0) sh.insertColumnsAfter(sh.getMaxColumns(), thieu);
@@ -821,7 +828,7 @@ function damBaoCotGia_(sh){
   for (var i = 9; i < COT_GIA.length; i++){
     if (H[i] === '') sh.getRange(1, i + 1).setValue(COT_GIA[i]);
     else if (H[i] !== COT_GIA[i]){ // ai đó đã thêm cột riêng vào đây — không ghi đè
-      Logger.log('⚠ ' + MARKET_SHEET + ': cột ' + (i + 1) + ' đang là "' + H[i] + '", không phải "' + COT_GIA[i] + '" — bỏ qua cột ngày giá');
+      Logger.log('⚠ ' + MARKET_SHEET + ': cột ' + (i + 1) + ' đang là "' + H[i] + '", không phải "' + COT_GIA[i] + '" — bỏ qua các cột từ thứ 10');
       return 9;
     }
   }
@@ -856,6 +863,34 @@ function chotChanGia_(gia, data, today){
   if (tuChoi.some(function(t){ return t.truong === 'smm_cny'; })) gia.smm_move = null;
   return tuChoi;
 }
+// Cặp tỷ giá USD / CNY hợp lệ của một dòng (null nếu thiếu một vế hoặc ngoài khoảng).
+function capTyGia_(r, cot){
+  const ra = cot.map(function(c){
+    const x = soSach_(r[COT_GIA.indexOf(c)]), k = KHOANG_GIA[c];
+    return x != null && x >= k[0] && x <= k[1] ? x : null;
+  });
+  return ra[0] != null && ra[1] != null ? { usd: ra[0], cny: ra[1] } : null;
+}
+// Tỷ giá để tính smm_usd: (1) cặp giữa thị trường của dòng, (2) cặp VCB của dòng, (3) cặp gần nhất
+// trong 10 ngày lịch — tìm cặp giữa thị trường trước, không có mới tới VCB.
+function tyGiaTinhSmm_(row, data, today){
+  const homNay = soNgay_(today);
+  for (var a = 0; a < CAP_TY_GIA.length; a++){
+    const x = capTyGia_(row, CAP_TY_GIA[a]);
+    if (x) return x;
+  }
+  for (var b = 0; b < CAP_TY_GIA.length; b++){
+    let moc = null;
+    for (var i = 1; i < data.length; i++){
+      const d = soNgay_(isoNgay_(data[i][0]));
+      if (d == null || homNay - d < 0 || homNay - d > 10) continue;
+      const y = capTyGia_(data[i], CAP_TY_GIA[b]);
+      if (y && (!moc || d >= moc.d)) moc = { d: d, cap: y };
+    }
+    if (moc) return moc.cap;
+  }
+  return null;
+}
 function ghiLogGia_(nguon, tuChoi){
   if (!tuChoi.length) return;
   tuChoi.forEach(function(t){ Logger.log('🚫 Từ chối ' + t.truong + ' = ' + t.giaTri + ' (' + nguon + '): ' + t.lyDo); });
@@ -874,7 +909,8 @@ function ghiLogGia_(nguon, tuChoi){
 
 // Ghi/cập nhật dòng giá của HÔM NAY vào tab MARKET_PRICES (giữ giá trị cũ nếu giá mới null)
 // R19 25/12/2026: chốt chặn khoảng/nhảy giá, ghi kèm ngày thật, không sinh dòng giả cuối tuần / rỗng.
-// v = { lme, shfe, smm, smmMove, usd, cny, smmDate, lmeDate, shfeDate }. Người gọi phải giữ ScriptLock.
+// v = { lme, shfe, smm, smmMove, usd, cny, usdVcb, cnyVcb, smmDate, lmeDate, shfeDate }. Người gọi phải giữ ScriptLock.
+// usd / cny = tỷ giá giữa thị trường; usdVcb / cnyVcb = Transfer Vietcombank.
 function writeMarketRow_(v, nguon){
   const ss = ss_();
   let sh = ss.getSheetByName(MARKET_SHEET);
@@ -886,13 +922,14 @@ function writeMarketRow_(v, nguon){
   const soCot = damBaoCotGia_(sh);
   const today = Utilities.formatDate(new Date(), 'GMT+7', 'yyyy-MM-dd');
   const gia = { lme_usd: soSach_(v.lme), shfe_cny: soSach_(v.shfe), smm_cny: soSach_(v.smm), smm_move: soSach_(v.smmMove),
-                usd_vnd: soSach_(v.usd), cny_vnd: soSach_(v.cny) };
+                usd_vnd: soSach_(v.usd), cny_vnd: soSach_(v.cny), usd_vcb: soSach_(v.usdVcb), cny_vcb: soSach_(v.cnyVcb) };
   const smmDate = ngayGia_(v.smmDate, today);
   if (smmDate && smmDate !== today){
     Logger.log('SMM mang ngày ' + smmDate + ' ≠ ' + today + ' — không ghi SMM');
     gia.smm_cny = gia.smm_move = null;
   }
-  const tuChoi = chotChanGia_(gia, sh.getDataRange().getValues(), today);
+  const data = sh.getDataRange().getValues();
+  const tuChoi = chotChanGia_(gia, data, today);
   ghiLogGia_(nguon || '?', tuChoi);
 
   const last = sh.getLastRow();
@@ -903,7 +940,7 @@ function writeMarketRow_(v, nguon){
   if (!coHomNay){
     if (laCuoiTuan_(today) && gia.smm_cny == null)
       return { ok: true, ghi: false, msg: 'Không thêm dòng ' + today + ': cuối tuần, không có giá SMM mới', tuChoi: tuChoi };
-    if (['lme_usd', 'shfe_cny', 'smm_cny', 'usd_vnd', 'cny_vnd'].every(function(k){ return gia[k] == null; }))
+    if (['lme_usd', 'shfe_cny', 'smm_cny', 'usd_vnd', 'cny_vnd', 'usd_vcb', 'cny_vcb'].every(function(k){ return gia[k] == null; }))
       return { ok: true, ghi: false, msg: 'Không thêm dòng ' + today + ': không có giá nào dùng được', tuChoi: tuChoi };
   }
   // cùng ngày → ghi đè, nhưng KHÔNG xóa giá trị cũ bằng null (nguồn tạm chết vẫn giữ số buổi trước)
@@ -916,8 +953,9 @@ function writeMarketRow_(v, nguon){
     if (i < soCot && gia[c[0]] != null) row[i] = ngayGia_(c[2], today);
   });
   // smm_usd tính SAU khi gộp, từ đúng số của dòng kết quả.
-  const smm = soSach_(row[3]), usd = soSach_(row[6]), cny = soSach_(row[7]);
-  if (smm != null && usd && cny) row[5] = Math.round(smm * cny / usd * 10) / 10;
+  const smm = soSach_(row[3]);
+  const fx = smm != null ? tyGiaTinhSmm_(row, data, today) : null;
+  if (fx) row[5] = Math.round(smm * fx.cny / fx.usd * 10) / 10;
   if (coHomNay) sh.getRange(last, 1, 1, row.length).setValues([row]);
   else sh.appendRow(row);
   return { ok: true, ghi: true, msg: 'Đã ghi giá ngày ' + today, tuChoi: tuChoi };
@@ -1179,6 +1217,8 @@ function docGiaThiTruong_(n){
   // đã biết"; kèm smm_date để biết SMM đó thật ra của ngày nào.
   // R19 25/12/2026: lme_date / shfe_date lấp theo CẶP với giá ('' = không rõ ngày).
   const CAP = { lme_date: 'lme_usd', shfe_date: 'shfe_cny' };
+  // Tỷ giá VCB KHÔNG lấp: dòng không có thì '' để không bị hiểu là VCB của ngày đó.
+  const KHONG_LAP = CAP_TY_GIA[1];
   const chuoi = v => v instanceof Date ? Utilities.formatDate(v, 'GMT+7', 'yyyy-MM-dd') : v;
   const iD = H.indexOf('date'), iS = H.indexOf('smm_cny'), iF = H.indexOf('fetched_at');
   const mang = {}; let smmDate = '';
@@ -1186,7 +1226,7 @@ function docGiaThiTruong_(n){
     const o = {};
     H.forEach((h, i) => {
       let v = chuoi(r[i]);
-      if (i !== iD && i !== iF && !CAP[h]){
+      if (i !== iD && i !== iF && !CAP[h] && KHONG_LAP.indexOf(h) < 0){
         if (v === '' || v == null){ v = (mang[h] != null ? mang[h] : ''); }
         else mang[h] = v;
       }
@@ -1197,6 +1237,7 @@ function docGiaThiTruong_(n){
       if (iG >= 0 && r[iG] !== '' && r[iG] != null) mang[cotNgay] = iN >= 0 ? chuoi(r[iN]) : '';
       o[cotNgay] = mang[cotNgay] || '';
     });
+    KHONG_LAP.forEach(h => { if (o[h] == null) o[h] = ''; });
     if (iS >= 0 && r[iS] !== '' && r[iS] != null) smmDate = o[H[iD]];
     o.smm_date = smmDate;
     return o;

@@ -124,6 +124,10 @@ async function goiJSON(url, { signal, lanThu = 3, timeout = 8000 } = {}) {
 // một lỗi nhân sai giá sẽ lộ ra ngay. Lệch quá 5 lần = hỏng.
 const BIEN_DO = 5;          // lệch quá 5 lần so với giá suy ra từ giá trị giao dịch
 const TY_LE_HONG = 0.25;    // hỏng quá 25% số nến → coi như cả nguồn hỏng, bỏ hẳn
+// Kiểm chéo nến phút KHÔNG có turnover (Sina) với nến ngày. Lỗi thang giá đã gặp
+// là ×500 và ×5; 1,5 đủ rộng cho trôi giá trong 120 ngày.
+const BIEN_DO_CHEO = 1.5;
+const TUOI_THAM_CHIEU = 120 * 86400000; // nến ngày mới nhất xa nến phút hơn thế → không dùng
 
 const trungVi = (a) => {
   if (!a.length) return null;
@@ -131,12 +135,37 @@ const trungVi = (a) => {
   return b[b.length >> 1];
 };
 
+const nenCoBanDung = (n) => [n.open, n.high, n.low, n.close].every((v) => Number.isFinite(v) && v > 0)
+  && n.high >= n.low && Number.isFinite(n.timestamp);
+
 /**
- * Lọc nến vô lý. Trả về { nen, boDi }.
+ * Nến phút lệch thang giá so với close của nến NGÀY gần nhất tính tới nó.
+ * nenNgay tăng dần. Trả Set nến lệch; null nếu không có tham chiếu dùng được.
+ * Dùng chung cho locNenHopLe và tools/chup-nen.mjs.
+ */
+export function saiThangGiaCheo(nen, nenNgay) {
+  const ngay = (nenNgay || []).filter(nenCoBanDung);
+  const phut = nen.filter(nenCoBanDung);
+  if (ngay.length < 5 || !phut.length) return null;
+  const moiNhat = phut.reduce((m, n) => Math.max(m, n.timestamp), -Infinity);
+  if (Math.abs(moiNhat - ngay[ngay.length - 1].timestamp) > TUOI_THAM_CHIEU) return null;
+  const lech = new Set();
+  for (const n of phut) {
+    let i = ngay.length - 1;
+    while (i > 0 && ngay[i].timestamp > n.timestamp) i--;
+    const r = n.close / ngay[i].close;
+    if (r > BIEN_DO_CHEO || r < 1 / BIEN_DO_CHEO) lech.add(n);
+  }
+  return lech;
+}
+
+/**
+ * Lọc nến vô lý. Trả về { nen, boDi, coMoc, cheo }.
+ * coMoc: suy được mốc từ turnover. cheo: không có mốc nên đã đối chiếu nenNgay.
  * Ném lỗi nếu nguồn hỏng quá nặng — để layNen lùi tiếp xuống lớp dưới thay vì
  * vẽ ra một biểu đồ sai.
  */
-export function locNenHopLe(nen, { lo = 5, ten = 'nguồn' } = {}) {
+export function locNenHopLe(nen, { lo = 5, ten = 'nguồn', nenNgay } = {}) {
   const hopLe = [];
   const boDi = [];
   // Giá suy ra từ giá trị giao dịch — độc lập hoàn toàn với open/high/low/close
@@ -145,11 +174,10 @@ export function locNenHopLe(nen, { lo = 5, ten = 'nguồn' } = {}) {
     if (n.volume > 0 && n.turnover > 0) suyRa.push(n.turnover / (n.volume * lo));
   }
   const moc = trungVi(suyRa);
+  const lech = moc == null && nenNgay ? saiThangGiaCheo(nen, nenNgay) : null;
 
   for (const n of nen) {
-    const g = [n.open, n.high, n.low, n.close];
-    if (!g.every((v) => Number.isFinite(v) && v > 0) || n.high < n.low
-        || !Number.isFinite(n.timestamp)) { boDi.push(n); continue; }
+    if (!nenCoBanDung(n) || lech?.has(n)) { boDi.push(n); continue; }
     if (moc != null) {
       const r = n.close / moc;
       if (r > BIEN_DO || r < 1 / BIEN_DO) { boDi.push(n); continue; }
@@ -161,7 +189,7 @@ export function locNenHopLe(nen, { lo = 5, ten = 'nguồn' } = {}) {
     throw new Error(
       `dữ liệu ${ten} không hợp lệ (${boDi.length}/${nen.length} nến sai thang giá)`);
   }
-  return { nen: hopLe, boDi: boDi.length };
+  return { nen: hopLe, boDi: boDi.length, coMoc: moc != null, cheo: lech != null };
 }
 
 // ─── Khung 15 phút: dựng nến từ luồng 1 phút EastMoney, đè lên Sina ──────
@@ -443,6 +471,29 @@ async function taiTinh(ma, khungK) {
   return cuNhanh != null && cuApp != null && cuApp < cuNhanh ? kemApp.value : nhanh.value;
 }
 
+// Nến ngày làm tham chiếu thang giá: RAM (kể cả hết hạn) → phiên → ảnh tĩnh
+// (hạn chờ 4 giây). Không bao giờ ném; không lấy được thì null.
+const nhoThamChieu = new Map();
+const TTL_THAM_CHIEU = 10 * 60 * 1000;
+const CHO_THAM_CHIEU = 4000;
+export async function nenNgayThamChieu(ma) {
+  try {
+    const khoa = `${ma}:101`;
+    const san = ram.get(khoa)?.goi?.nen || docSS(khoa, timMa(ma).lo)?.nen;
+    if (san?.length) return san;
+    const nho = nhoThamChieu.get(ma);
+    if (nho && Date.now() - nho.luc < TTL_THAM_CHIEU) return nho.nen;
+    let hen;
+    const tai = taiTinh(ma, '101').then((g) => {
+      nhoThamChieu.set(ma, { nen: g.nen, luc: Date.now() });
+      return g.nen;
+    }).catch(() => null);
+    const kq = await Promise.race([tai, new Promise((r) => { hen = setTimeout(r, CHO_THAM_CHIEU, null); })]);
+    clearTimeout(hen);
+    return kq;
+  } catch { return null; }
+}
+
 // ─── Nguồn 4: nến phút qua PROXY APPS SCRIPT (dữ liệu gốc Sina Finance) ───
 // Sina không mở CORS nên trình duyệt không gọi thẳng được; Apps Script đứng
 // giữa (UrlFetchApp không vướng CORS, IP Google không bị chặn). URL do App.jsx
@@ -451,10 +502,13 @@ let GAS_URL = '';
 export const datGasUrl = (u) => { GAS_URL = String(u || '').trim(); };
 export const coGasUrl = () => !!GAS_URL;
 
+const CHUA_DOI_CHIEU = 'chưa đối chiếu được thang giá với nến ngày';
+
 async function taiNenSina(ma, khungK, signal, { lamSach = false } = {}) {
   if (ma !== 'alm') throw new Error(`khung phút chỉ có cho nhôm SHFE (mã ${ma} chưa hỗ trợ)`);
   if (!GAS_URL) throw new Error('chưa cấu hình Apps Script (⚙️ GitHub → Ghi GSheet)');
   const u = `${GAS_URL}?action=nenSina&symbol=AL0&type=${khungK}`;
+  const huaNgay = nenNgayThamChieu(ma); // song song với proxy, không ném
   const d = await goiJSON(u, { signal, lanThu: 2, timeout: 12000 });
   if (!d?.ok || !Array.isArray(d.nen) || !d.nen.length)
     throw new Error(d?.error || 'proxy không trả về nến');
@@ -463,10 +517,11 @@ async function taiNenSina(ma, khungK, signal, { lamSach = false } = {}) {
   const nen = lamSach
     ? lamSachNenSina(nenTuSina(d.nen), { buoc: Number(khungK) * PHUT })
     : nenTuSina(d.nen);
-  // Sina không có turnover → locNenHopLe chỉ soi được phần cơ bản. Chấp nhận
-  // được: nguồn này đã đối chiếu chéo khớp EastMoney ngày 22/08.
-  const q = locNenHopLe(nen, { lo: timMa(ma).lo, ten: 'Sina' });
-  return { ten: d.ten || 'Nhôm SHFE (Sina)', nen: q.nen, kieu: 'nen' };
+  // Sina không có turnover → thang giá soi bằng nến NGÀY; không lấy được nến
+  // ngày thì chỉ soi phần cơ bản và báo cho người dùng biết.
+  const q = locNenHopLe(nen, { lo: timMa(ma).lo, ten: 'Sina', nenNgay: await huaNgay });
+  return { ten: d.ten || 'Nhôm SHFE (Sina)', nen: q.nen, kieu: 'nen',
+    ...(q.cheo ? {} : { canhBao: CHUA_DOI_CHIEU }) };
 }
 
 // ─── Nguồn 5: luồng 1 phút trends2 nhiều ngày — làm đúng nến 15p / 60p ───
@@ -498,13 +553,17 @@ async function taiNenGhep(ma, khungK, signal) {
     const nenEM = gop(kq, { nenSina: goi.nen });
     if (!nenEM.length) throw new Error('luồng 1 phút rỗng');
     const q = locNenHopLe(ghepNen(goi.nen, nenEM), { lo: timMa(ma).lo, ten: 'EastMoney + Sina' });
-    return { ...goi, nen: q.nen };
+    const kqGhep = { ...goi, nen: q.nen };
+    // Bộ nến ghép đã soi được bằng turnover EastMoney → câu "chưa đối chiếu" thừa
+    if (q.coMoc && kqGhep.canhBao === CHUA_DOI_CHIEU) delete kqGhep.canhBao;
+    return kqGhep;
   } catch (e) {
     if (signal?.aborted) throw e;
     loiEM = e;
   }
-  return { ...goi, canhBao: `Không tải được luồng 1 phút EastMoney (${loiEM.message}) — `
-    + `nến ${tenKhung} đang theo Sina, có thể lệch EastMoney một bước giá.` };
+  const canhEM = `Không tải được luồng 1 phút EastMoney (${loiEM.message}) — `
+    + `nến ${tenKhung} đang theo Sina, có thể lệch EastMoney một bước giá.`;
+  return { ...goi, canhBao: [goi.canhBao, canhEM].filter(Boolean).join(' · ') };
 }
 
 // ═══ HÀM CHÍNH ═══════════════════════════════════════════════════════════

@@ -21,7 +21,8 @@ const nhom = (ten, fn) => {
 };
 
 const COT9 = ['date', 'lme_usd', 'shfe_cny', 'smm_cny', 'smm_move', 'smm_usd', 'usd_vnd', 'cny_vnd', 'fetched_at'];
-const COT = [...COT9, 'lme_date', 'shfe_date'];
+const COT11 = [...COT9, 'lme_date', 'shfe_date'];
+const COT = [...COT11, 'usd_vcb', 'cny_vcb'];
 const dong = (date, o = {}) => COT.map((c) => (c === 'date' ? date : c === 'fetched_at' ? '12:33' : o[c] ?? ''));
 const coSheet = (g, ...ds) => g.taoTab('MARKET_PRICES', [COT, ...ds]);
 const T4 = '2026-12-23', T3 = '2026-12-22', T5 = '2026-12-24', T6 = '2026-12-25', T7 = '2026-12-26', CN = '2026-12-27', T2 = '2026-12-28';
@@ -67,10 +68,10 @@ nhom('3. Khoảng hợp lý', () => {
 
 nhom('4. Biên độ nhảy', () => {
   const g = napGas();
-  coSheet(g, dong(T3, { smm_cny: 19080, usd_vnd: 26000 }));
+  coSheet(g, dong(T3, { smm_cny: 19080, usd_vcb: 26000 }));
   const kq = g.store({ smm: 23500, smmMove: 100, usd: 29000 });
   ok('SMM +23% bị từ chối', kq.tuChoi.some((x) => x.truong === 'smm_cny' && /19080/.test(x.lyDo)), JSON.stringify(kq.tuChoi));
-  ok('tỷ giá +11,5% bị từ chối', kq.tuChoi.some((x) => x.truong === 'usd_vnd'));
+  ok('tỷ giá +11,5% bị từ chối', kq.tuChoi.some((x) => x.truong === 'usd_vcb'));
   ok('mọi giá bị từ chối ⇒ không thêm dòng', kq.ghi === false && g.dong().length === 1);
   const g1 = napGas();
   coSheet(g1, dong(T3, { smm_cny: 19080 }));
@@ -140,7 +141,7 @@ nhom('8. Sheet tiêu đề cũ 9 cột', () => {
   g.store(DU);
   ok('hàng 1 có thêm lme_date, shfe_date', g.tieuDe().join() === COT.join(), g.tieuDe().join());
   const sau = g.dong()[0];
-  delete sau.lme_date; delete sau.shfe_date;
+  delete sau.lme_date; delete sau.shfe_date; delete sau.usd_vcb; delete sau.cny_vcb;
   bang('dữ liệu cũ nguyên vẹn', JSON.stringify(sau), truoc);
 });
 
@@ -302,7 +303,7 @@ nhom('backfillMarketHistory không làm lệch cột', () => {
 nhom('14. market-fetch.yml — job fetch', () => {
   const yml = fs.readFileSync(new URL('../.github/workflows/market-fetch.yml', import.meta.url), 'utf8').replace(/\r/g, '');
   const job = yml.slice(yml.indexOf('\n  fetch:'), yml.indexOf('\n  chup-nen:'));
-  for (const chu of ['smmDate', 'lmeDate', 'shfeDate', 'sys.exit(1)', 'tuChoi']) ok(`có "${chu}"`, job.includes(chu));
+  for (const chu of ['smmDate', 'lmeDate', 'shfeDate', 'sys.exit(1)', 'tuChoi', "'usdVcb'", "'cnyVcb'", "'usd': usd, 'cny': cny"]) ok(`có "${chu}"`, job.includes(chu));
   const m = job.match(/python3 - <<'EOF'\n([\s\S]*?)\n[ ]*EOF\b/);
   ok('trích được khối Python', !!m);
   if (!m) return;
@@ -319,6 +320,105 @@ nhom('14. market-fetch.yml — job fetch', () => {
   const thu = "import re\n" + num[0] + "\nimport json\nprint(json.dumps([num(x) for x in ['25,720.00','3220,25',' 18640 ',18640,-440,'2,615',None,'-','18,5']]))";
   const r2 = spawnSync(bin, ['-I', '-'], { input: thu, encoding: 'utf8' });
   bang('num() cùng luật soSach_', (r2.stdout || r2.stderr).trim(), '[25720.0, null, 18640.0, 18640.0, -440.0, 2615.0, null, null, null]');
+});
+
+// ── Mốc 2: hai cặp cột tỷ giá ──────────────────────────────────────────────
+const quy = (smm, cny, usd) => Math.round(smm * cny / usd * 10) / 10;
+const bonO = (d) => JSON.stringify([d.usd_vnd, d.cny_vnd, d.usd_vcb, d.cny_vcb]);
+
+nhom('15a. storeMarket usdVcb / cnyVcb', () => {
+  const g = napGas();
+  coSheet(g, dong(T4, { usd_vnd: 26000, cny_vnd: 3600 }));
+  g.store({ usdVcb: 26300, cnyVcb: 3650, usd: 26300, cny: 3650 });
+  bang('vào cột VCB, ô giữa thị trường không đổi', bonO(g.dong().at(-1)), '[26000,3600,26300,3650]');
+  g.store({ usdVcb: '26,310', cnyVcb: 3651, usd: 99999, cny: 1 });
+  bang('có khoá Vcb thì bỏ qua usd / cny', bonO(g.dong().at(-1)), '[26000,3600,26310,3651]');
+});
+
+nhom('15b. payload kiểu cũ (workflow trên main)', () => {
+  const g = napGas();
+  g.store({ usd: 26300, cny: 3650 });
+  bang('usd / cny vào cột VCB', bonO(g.dong().at(-1)), '["","",26300,3650]');
+});
+
+nhom('15c. Sáng GOOGLEFINANCE, chiều VCB', () => {
+  const g = napGas({ now: vn(T4, '10:00'), fx: { usd: 26000, cny: 3600 } });
+  wwNguon(g, T4);
+  g.GS.fetchSMMSang();
+  g.env.now = vn(T4, '16:30');
+  g.store({ usdVcb: 26300, cnyVcb: 3650 });
+  const d = g.dong().at(-1);
+  bang('bốn ô bốn giá trị', bonO(d), '[26000,3600,26300,3650]');
+  bang('smm_usd vẫn theo cặp giữa thị trường', d.smm_usd, quy(18640, 3600, 26000));
+});
+
+nhom('15d. smm_usd theo thứ tự ưu tiên', () => {
+  let g = napGas();
+  g.store({ smm: 18640, usdVcb: 26300, cnyVcb: 3650 });
+  bang('(2) chỉ có VCB trong dòng', g.dong().at(-1).smm_usd, quy(18640, 3650, 26300));
+  g.GS.writeMarketRow_({ usd: 26000, cny: 3600 }, 'fetchMarketPrices');
+  bang('(1) có cặp giữa thị trường thì ưu tiên', g.dong().at(-1).smm_usd, quy(18640, 3600, 26000));
+
+  g = napGas();
+  coSheet(g, dong('2026-12-21', { usd_vnd: 26000, cny_vnd: 3600 }), dong(T3, { usd_vcb: 26300, cny_vcb: 3650 }));
+  g.store({ smm: 18640 });
+  bang('(3) mượn cặp gần nhất ≤10 ngày, ưu tiên cặp giữa thị trường', g.dong().at(-1).smm_usd, quy(18640, 3600, 26000));
+  g = napGas();
+  coSheet(g, dong('2026-12-01', { usd_vnd: 26000, cny_vnd: 3600 }), dong('2026-12-21', { usd_vcb: 26200, cny_vcb: 3640 }),
+    dong(T3, { usd_vcb: 26300, cny_vcb: 3650, usd_vnd: 26000 }));
+  g.store({ smm: 18640 });
+  bang('(3) không có cặp giữa thị trường còn hạn ⇒ cặp VCB mới nhất', g.dong().at(-1).smm_usd, quy(18640, 3650, 26300));
+  g = napGas();
+  coSheet(g, dong('2026-12-01', { usd_vnd: 26000, cny_vnd: 3600 }), dong(T3, { usd_vnd: 26, cny_vnd: 3600 }));
+  g.store({ smm: 18640 });
+  bang('cặp quá hạn / ngoài khoảng ⇒ để trống', g.dong().at(-1).smm_usd, '');
+});
+
+nhom('15e. docGiaThiTruong_ không lấp cột VCB', () => {
+  const g = napGas();
+  coSheet(g, dong(T3, { usd_vnd: 26000, usd_vcb: 26300, cny_vcb: 3650 }), dong(T4, { smm_cny: 19080 }));
+  const r = g.GS.docGiaThiTruong_(30);
+  ok('dòng không có VCB ⇒ ""', r[0].usd_vcb === '' && r[0].cny_vcb === '' && r[1].usd_vcb === 26300 && r[1].cny_vcb === 3650, JSON.stringify(r[0]));
+  bang('cột khác vẫn lấp', r[0].usd_vnd, 26000);
+  const g2 = napGas();
+  g2.taoTab('MARKET_PRICES', [COT9, [T3, 2600, 18900, 19080, 10, 2641.8, 26000, 3600, '12:33']]);
+  const r2 = g2.GS.docGiaThiTruong_(30);
+  ok('sheet chưa có cột ⇒ ""', r2[0].usd_vcb === '' && r2[0].cny_vcb === '');
+});
+
+nhom('15f. Sheet tiêu đề 11 cột (Mốc 1)', () => {
+  const g = napGas();
+  const sh = g.taoTab('MARKET_PRICES', [COT11, [T3, 2600, 18900, 19080, 10, 2641.8, 26000, 3600, '12:33', T3, T3]]);
+  sh.datMaxCot(11);
+  const truoc = JSON.stringify(Object.values(g.dong()[0]));
+  g.store({ usdVcb: 26300, cnyVcb: 3650 });
+  bang('tiêu đề 13 cột', g.tieuDe().join(), COT.join());
+  bang('dữ liệu cũ nguyên vẹn', JSON.stringify(Object.values(g.dong()[0]).slice(0, 11)), truoc);
+  bang('dòng mới có VCB', g.dong().at(-1).usd_vcb, 26300);
+});
+
+nhom('15g. Chốt chặn cột VCB', () => {
+  const g = napGas();
+  coSheet(g, dong(T3, { usd_vcb: 26000, cny_vcb: 3600, usd_vnd: 29000 }));
+  const kq = g.store({ usdVcb: 29000, cnyVcb: 9999 });
+  ok('usd_vcb nhảy >8% và cny_vcb ngoài khoảng bị từ chối', kq.tuChoi.some((x) => x.truong === 'usd_vcb' && /26000/.test(x.lyDo))
+    && kq.tuChoi.some((x) => x.truong === 'cny_vcb' && /2500/.test(x.lyDo)), JSON.stringify(kq.tuChoi));
+  ok('không thêm dòng, có ghi MARKET_LOG', kq.ghi === false && g.dong().length === 1
+    && g.dong('MARKET_LOG').map((x) => x.truong).join() === 'usd_vcb,cny_vcb');
+});
+
+nhom('workflow — phiên bản action', () => {
+  const MOI = { 'actions/checkout': 'v7', 'actions/setup-node': 'v7', 'actions/upload-pages-artifact': 'v5', 'actions/deploy-pages': 'v5' };
+  const thay = new Set();
+  for (const tep of ['deploy.yml', 'kiem-tra.yml', 'market-fetch.yml']) {
+    const yml = fs.readFileSync(new URL('../.github/workflows/' + tep, import.meta.url), 'utf8');
+    for (const [, ten, tag] of yml.matchAll(/^\s*-?\s*uses:\s*([^@\s]+)@(\S+)/gm)) {
+      if (!MOI[ten]) continue;
+      thay.add(ten);
+      ok(`${tep}: ${ten}@${tag}`, tag === MOI[ten], tag === MOI[ten] ? '' : `cần @${MOI[ten]}`);
+    }
+  }
+  bang('gặp đủ 4 action', thay.size, 4);
 });
 
 console.log(hong ? `\n❌ ${hong} phép kiểm SAI` : '\n✅ Toàn bộ phép kiểm ĐÚNG');

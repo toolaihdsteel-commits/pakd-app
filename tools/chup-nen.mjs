@@ -14,7 +14,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 // Dùng CHUNG phép ghép 15p / 60p với trình duyệt — ảnh tĩnh và biểu đồ sống
 // không được lệch nhau (hàm thuần, không I/O; import được từ node trần).
-import { nenTuSina, lamSachNenSina, gopTrends15, gopTrends60, ghepNen } from '../src/lib/eastmoney.js';
+import { nenTuSina, lamSachNenSina, gopTrends15, gopTrends60, ghepNen,
+  saiThangGiaCheo } from '../src/lib/eastmoney.js';
 
 const CURL = process.platform === 'win32'
   ? path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'curl.exe')
@@ -47,19 +48,21 @@ const LO = { alm: 5, aom: 20, adm: 10 };
 // CHỐT CHẶN: ngày 22/08 file alm_60.json đã được ghi ra với giá 11.865.139
 // (giá thật ~23.700). Trình duyệt lùi về file đó và biểu đồ bị kéo trục lên 12
 // triệu — nến bẹp thành một vạch. Từ nay KHÔNG ghi file nếu nến không qua kiểm.
-function kiemNen(nen, lo) {
+function kiemNen(nen, lo, nenNgay) {
   const suyRa = nen.filter((n) => n.volume > 0 && n.turnover > 0)
                    .map((n) => n.turnover / (n.volume * lo)).sort((a, b) => a - b);
-  if (!suyRa.length) return { ok: true, sai: 0 };     // trends2 không có turnover
-  const moc = suyRa[suyRa.length >> 1];
+  const moc = suyRa.length ? suyRa[suyRa.length >> 1] : null;
+  // Không có turnover (Sina) → đối chiếu thang giá với nến ngày, nếu có
+  const lech = moc == null && nenNgay ? saiThangGiaCheo(nen, nenNgay) : null;
   let sai = 0;
   for (const n of nen) {
     const g = [n.open, n.high, n.low, n.close];
     if (!g.every((v) => Number.isFinite(v) && v > 0) || n.high < n.low) { sai++; continue; }
+    if (moc == null) { if (lech?.has(n)) sai++; continue; }
     const r = n.close / moc;
     if (r > 5 || r < 1 / 5) sai++;
   }
-  return { ok: sai / nen.length <= 0.02, sai, moc: Math.round(moc) };
+  return { ok: sai / nen.length <= 0.02, sai, moc: moc == null ? null : Math.round(moc) };
 }
 
 // EastMoney trả giờ Bắc Kinh không kèm múi giờ → phải ghim +08:00
@@ -229,6 +232,17 @@ for (const c of canLam) {
   const f = path.join(RA, `${c.ma}_${c.khung}.json`);
   const lo = LO[c.ma] || 5;
   let dat = null, ghiChu = [];
+  // Tham chiếu thang giá cho 15p / 60p: ảnh nến ngày đang có trên đĩa
+  let nenNgay;
+  if (c.khung === '15' || c.khung === '60') {
+    try {
+      nenNgay = JSON.parse(fs.readFileSync(path.join(RA, `${c.ma}_101.json`), 'utf8')).nen;
+      if (!nenNgay?.length) throw new Error('rỗng');
+    } catch {
+      nenNgay = undefined;
+      ghiChu.push(`thiếu/hỏng ${c.ma}_101.json — không kiểm chéo được thang giá`);
+    }
+  }
 
   for (const bt of bienThe(c)) {
     try {
@@ -242,6 +256,12 @@ for (const c of canLam) {
           // Làm sạch Sina rồi đè nến dựng từ luồng 1 phút trends2 lên — y
           // hệt trình duyệt. trends2 lỗi thì vẫn ghi Sina đã làm sạch.
           nen = lamSachNenSina(nenTuSina(arr), { buoc: Number(c.khung) * 60000 });
+          // Soi thang giá phần Sina TRƯỚC khi ghép (như trình duyệt): ghép rồi
+          // thì bộ nến có turnover EastMoney, kiểm chéo nến ngày không chạy nữa.
+          if (nenNgay) {
+            const kS = kiemNen(nen, lo, nenNgay);
+            if (!kS.ok) { ghiChu.push(`${bt.ten}: sai thang giá so với nến ngày ${kS.sai}/${nen.length}`); continue; }
+          }
           try {
             const gop = c.khung === '15' ? gopTrends15 : gopTrends60;
             const nenEM = gop(await layTrends(), { nenSina: nen });
@@ -256,7 +276,7 @@ for (const c of canLam) {
           nen = docNenSina(arr);
         }
         if (nen.length > c.lmt) nen = nen.slice(-c.lmt);
-        const k = kiemNen(nen, lo);
+        const k = kiemNen(nen, lo, nenNgay);
         if (!k.ok) { ghiChu.push(`${bt.ten}: sai thang giá ${k.sai}/${nen.length}`); continue; }
         dat = { nen, ten: tenHien, bt: bt.ten };
         break;
@@ -267,7 +287,7 @@ for (const c of canLam) {
       const d = (await goi(url, 2)).data;      // 2 lần thôi — còn biến thể khác để thử
       if (!d?.klines?.length) throw new Error('không có nến');
       nen = docNen(d, c.lmt);
-      const k = kiemNen(nen, lo);
+      const k = kiemNen(nen, lo, nenNgay);
       if (!k.ok) { ghiChu.push(`${bt.ten}: sai thang giá ${k.sai}/${nen.length}`); await nghi(4000); continue; }
       dat = { nen, ten: d.name || c.ma, bt: bt.ten };
       break;

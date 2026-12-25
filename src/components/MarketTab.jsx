@@ -3,7 +3,7 @@ const {useState,useEffect,useRef,useMemo}=React;
 import Chart from 'chart.js/auto';
 import {fu,fv,parseVNDate} from '../lib/core';
 import {Ic} from './ui';
-import {gopTheoNgay,locPhienSMM,thongKeSMM,sma30TheoPhien,ngayGiaSMM,doCuGia,nhanNgay} from '../lib/giathitruong';
+import {gopTheoNgay,locPhienSMM,thongKeSMM,sma30TheoPhien,ngayGiaSMM,doCuGia,nhanNgay,tyGiaHien} from '../lib/giathitruong';
 
 // ═══ TAB 📈 THỊ TRƯỜNG — tách khỏi App.jsx (GĐ1, không đổi tính năng) ═══
 // marketData/marketErr/loadMarket VẪN nằm ở App.jsx vì bảng Giám đốc (#ceo) dùng chung.
@@ -149,6 +149,9 @@ export const MarketTab=({
               const smmPrev=dsPhien.filter(r=>String(r.date).slice(0,10)<mocSMM).pop()||null;
               const num=v=>{const f=parseFloat(v);return isNaN(f)?null:f;};
               const arrow=(c,p)=>(c==null||p==null)?'':c>p?' ▲':c<p?' ▼':' =';
+              // Tỷ giá: chỉ so mũi tên khi hai dòng cùng nguồn
+              const the=(l,loai)=>{const h=tyGiaHien(mk,loai),t=mkPrev?tyGiaHien(mkPrev,loai):null;
+                return {l,v:h.v,u:'',p:t&&t.nguon===h.nguon?t.v:null,s:h.nguon==='vcb'?'VCB chuyển khoản':h.nguon==='tt'?'giữa thị trường':''};};
               return (
                 <div style={{display:'flex',gap:10,flexWrap:'wrap',marginBottom:12}}>
                   {[
@@ -156,13 +159,14 @@ export const MarketTab=({
                     {l:smmExVat?'SMM $/t (trừ VAT)':'SMM $/t (gồm VAT)',v:num(mk.smm_usd)!=null?num(mk.smm_usd)*smmFactor:null,u:'$/t',p:smmPrev&&num(smmPrev.smm_usd)!=null?num(smmPrev.smm_usd)*smmFactor:null},
                     {l:'LME cash',v:num(mk.lme_usd),u:'$/t',p:mkPrev&&num(mkPrev.lme_usd),g:doCuGia('lme',mk.lme_date,bayGio)},
                     {l:'SHFE',v:num(mk.shfe_cny),u:'¥/t',p:mkPrev&&num(mkPrev.shfe_cny),g:doCuGia('shfe',mk.shfe_date,bayGio)},
-                    {l:'USD/VND',v:num(mk.usd_vnd),u:'',p:mkPrev&&num(mkPrev.usd_vnd)},
-                    {l:'CNY/VND',v:num(mk.cny_vnd),u:'',p:mkPrev&&num(mkPrev.cny_vnd)},
+                    the('USD/VND','usd'),
+                    the('CNY/VND','cny'),
                   ].map((b,i)=>(
                     <div key={i} className="card" style={{padding:'7px 12px',minWidth:118}}>
                       <div style={{fontSize:'.62rem',fontWeight:800,color:'#64748b'}}>{b.l}</div>
                       <div className="mono" style={{fontSize:'.9rem',fontWeight:900,color:b.p!=null&&b.v!=null?(b.v>b.p?'#dc2626':b.v<b.p?'#16a34a':'#0f172a'):'#0f172a'}}>{b.v!=null?fv(b.v):'—'}{b.u?` ${b.u}`:''}<span style={{fontSize:'.64rem'}}>{arrow(b.v,b.p)}</span></div>
                       {b.g&&!b.g.khongRo&&<div style={{fontSize:'.58rem',fontWeight:700,color:b.g.cu?'#d97706':'#94a3b8'}}>ngày {nhanNgay(b.g.ngay)}{b.g.cu?` · cũ ${b.g.soPhien} phiên`:''}</div>}
+                      {b.s&&<div style={{fontSize:'.58rem',fontWeight:700,color:'#94a3b8'}}>{b.s}</div>}
                     </div>
                   ))}
                 </div>

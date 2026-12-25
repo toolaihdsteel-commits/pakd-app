@@ -12,7 +12,7 @@ import {EastMoneyChart} from './components/EastMoneyChart';
 import {datGasUrl} from './lib/eastmoney';
 import {ApprovalModal,ApproverAddForm,PinPromptModal,PinSetupForm} from './components/pin';
 import {useIsMobile} from './lib/mobile';
-import {gopTheoNgay,locPhienSMM,ngayGiaSMM,doCuGia,nhanNgay} from './lib/giathitruong';
+import {gopTheoNgay,locPhienSMM,ngayGiaSMM,doCuGia,nhanNgay,tyGiaHien} from './lib/giathitruong';
 import {MobileBottomNav,MobileHeader,MobileMoreSheet} from './components/MobileNav';
 // ─── APP ──────────────────────────────────────────────────────
 const App=()=>{
@@ -2215,7 +2215,7 @@ URL.revokeObjectURL(url);
                 <div style={{display:'flex',gap:14,flexWrap:'wrap',fontSize:'.78rem',fontWeight:800}}>
                   <span>SMM A00: <b className="mono">{fv(ceoGia.rows[0].smm_cny)} ¥/t</b>{(()=>{const g=doCuGia('smm',ceoGia.ngaySMM(ceoGia.rows[0]),Date.now());return g.cu?<span style={{color:'#d97706',fontSize:'.64rem'}}> (ngày {nhanNgay(g.ngay)})</span>:null;})()}{(()=>{const m=ceoGia.phien.has(ceoGia.rows[0])&&parseFloat(ceoGia.rows[0].smm_move);return m?<b style={{color:m>0?'#dc2626':'#16a34a',fontSize:'.68rem'}}> {m>0?'▲+':'▼'}{fv(m)}</b>:null;})()}</span>
                   <span>LME{ceoGia.rows[0].lme_date?` (${nhanNgay(ceoGia.rows[0].lme_date)})`:''}: <b className="mono">{fv(ceoGia.rows[0].lme_usd)} $/t</b></span>
-                  <span>USD: <b className="mono">{fv(ceoGia.rows[0].usd_vnd)}</b></span>
+                  {(()=>{const h=tyGiaHien(ceoGia.rows[0],'usd');return <span title={h.nguon==='vcb'?'Vietcombank chuyển khoản':h.nguon==='tt'?'tỷ giá giữa thị trường':undefined}>USD: <b className="mono">{fv(h.v??'')}</b></span>;})()}
                 </div>
                 {ceoOpen.price&&(
                   <table style={{width:'100%',marginTop:7,borderTop:'1px dashed #e2e8f0',paddingTop:6,fontSize:'.66rem',fontWeight:700,borderCollapse:'collapse'}}>

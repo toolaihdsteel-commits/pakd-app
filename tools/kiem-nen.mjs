@@ -480,5 +480,82 @@ console.log('\n── Khung 1 giờ: ghép trends2 EastMoney lên Sina ──');
   }
 }
 
+// ═══ 10. Kiểm chéo thang giá nến phút Sina với nến NGÀY (R19) ════════════
+// Sina không trả turnover ⇒ không có mốc thang giá ⇒ cả loạt ×5 hay ×500 vẫn lọt.
+console.log('\n── Kiểm chéo thang giá nến phút với nến ngày ──');
+{
+  const M = await import('../src/lib/eastmoney.js');
+  const D = 86400000;
+  const goc = 1785420000000;
+  const nenSina = (n, gia = 23700, tu = goc) =>
+    nenThat(n, gia, tu).map((x) => ({ ...x, turnover: 0 }));
+  const nenNgay = (n, gia = 23700, cuoi = goc + 5 * D) => Array.from({ length: n }, (_, i) => (
+    { timestamp: cuoi - (n - 1 - i) * D, open: gia, high: gia + 100, low: gia - 100, close: gia, volume: 1, turnover: 0 }));
+  const thu = (fn) => { try { return fn(); } catch (e) { return { loi: e.message }; } };
+
+  const k1 = locNenHopLe(nenSina(100), { ten: 'Sina', nenNgay: nenNgay(20) });
+  ok('Đúng thang + có nến ngày → không bỏ nến nào, cheo = true', k1.boDi === 0 && k1.nen.length === 100 && k1.cheo === true);
+  const x5 = nenSina(100).map((n) => ({ ...n, open: n.open * 5, high: n.high * 5, low: n.low * 5, close: n.close * 5 }));
+  const k2 = thu(() => locNenHopLe(x5, { ten: 'Sina', nenNgay: nenNgay(20) }));
+  ok('Toàn bộ ×5 → ném "không hợp lệ"', /không hợp lệ/.test(k2.loi || ''), k2.loi);
+  const le = nenSina(100).map((n, i) => (i % 10 === 3 ? { ...n, high: n.high * 500, close: n.close * 500 } : n));
+  const k3 = thu(() => locNenHopLe(le, { ten: 'Sina', nenNgay: nenNgay(20) }));
+  ok('10 % nến ×500 → bỏ đúng 10, không ném', k3.boDi === 10 && k3.nen?.length === 90, `bỏ ${k3.boDi}`);
+  const k4 = locNenHopLe(x5, { ten: 'Sina' });
+  ok('Không truyền nenNgay → như trước, cheo = false', k4.boDi === 0 && k4.nen.length === 100 && k4.cheo === false);
+  const k5 = locNenHopLe(x5, { ten: 'Sina', nenNgay: nenNgay(20, 23700, goc - 121 * D) });
+  ok('Nến ngày cũ hơn 120 ngày → không dùng tham chiếu', k5.boDi === 0 && k5.cheo === false);
+  const k5b = locNenHopLe(x5, { ten: 'Sina', nenNgay: nenNgay(4) });
+  ok('Dưới 5 nến ngày → không dùng tham chiếu', k5b.boDi === 0 && k5b.cheo === false);
+  const coTT = nenThat(100);
+  const k6 = locNenHopLe(coTT, { ten: 'EM', nenNgay: nenNgay(20, 2000) });
+  ok('Nến có turnover → vẫn dùng mốc turnover, cheo = false', k6.boDi === 0 && k6.cheo === false && k6.coMoc === true);
+  const k7 = locNenHopLe(nenSina(100), { ten: 'Sina', nenNgay: nenNgay(20, 23700, goc + 60 * D) });
+  ok('Nến phút sớm hơn nến ngày đầu tiên → so với nến ngày đầu', k7.boDi === 0 && k7.cheo === true && k7.coMoc === false);
+  const k8 = locNenHopLe(nenSina(100, 23700 * 1.3), { ten: 'Sina', nenNgay: nenNgay(20) });
+  ok('Trôi giá +30 % → KHÔNG bị bỏ', k8.boDi === 0 && k8.cheo === true);
+  ok('saiThangGiaCheo: đếm đúng số nến lệch (dùng chung với chup-nen)',
+    M.saiThangGiaCheo?.(le, nenNgay(20))?.size === 10 && M.saiThangGiaCheo?.(le, []) === null);
+
+  const fetchCu = globalThis.fetch;
+  globalThis.fetch = async () => { throw new TypeError('Failed to fetch'); };
+  let tc, loi = null;
+  try { tc = await M.nenNgayThamChieu('adm'); } catch (e) { loi = e.message; }
+  ok('nenNgayThamChieu: mọi nguồn hỏng → null, không ném', !loi && tc === null, loi || String(tc));
+
+  // Toàn luồng 1 giờ: không tham chiếu / có tham chiếu
+  const docFx = (f) => JSON.parse(fs.readFileSync(fileURLToPath(new URL(`./fixtures/nen60/${f}`, import.meta.url)), 'utf8'));
+  const trends = docFx('em_trends.json').trends;
+  const sinaTho = docFx('sina_60.json').nen;
+  const giaSina = Number(sinaTho[sinaTho.length - 1].c);
+  const cuoiSina = Date.parse(sinaTho[sinaTho.length - 1].d.replace(' ', 'T') + '+08:00');
+  let loiTrends = false, ngayTinh = null;
+  globalThis.fetch = async (u) => {
+    const url = String(u);
+    if (url.includes('action=nenSina'))
+      return { ok: true, json: async () => ({ ok: true, ten: 'Nhôm SHFE (Sina)', nen: sinaTho }) };
+    if (url.includes('trends2')) {
+      if (loiTrends) throw new TypeError('Failed to fetch');
+      return { ok: true, json: async () => ({ data: { name: '沪铝主连', trends } }) };
+    }
+    if (url.includes('alm_101.json') && ngayTinh)
+      return { ok: true, json: async () => ({ ten: 'alm', capNhat: '2026-11-17', nen: ngayTinh }) };
+    return { ok: false, status: 404 };
+  };
+  M.datGasUrl('https://gas.vidu/exec');
+  const CHUA = /chưa đối chiếu được thang giá với nến ngày/;
+  const t1 = await M.layNen('alm', '60', { boQuaCache: true });
+  ok('Ghép được trends2, không tham chiếu → không có câu "chưa đối chiếu"', !CHUA.test(t1.canhBao || ''), t1.canhBao);
+  loiTrends = true;
+  const t2 = await M.layNen('alm', '60', { boQuaCache: true });
+  ok('trends2 lỗi, không tham chiếu → canhBao chứa CẢ hai ý',
+    CHUA.test(t2.canhBao || '') && /nến 1 giờ đang theo Sina/.test(t2.canhBao || '') && t2.canhBao.includes(' · '), t2.canhBao);
+  ngayTinh = nenNgay(20, giaSina, cuoiSina);
+  const t3 = await M.layNen('alm', '60', { boQuaCache: true });
+  ok('Có nến ngày đúng thang → không còn câu "chưa đối chiếu"', t3.nguon === 'mang' && !CHUA.test(t3.canhBao || ''), t3.canhBao);
+  M.datGasUrl('');
+  globalThis.fetch = fetchCu;
+}
+
 console.log(hong ? `\n${hong} phép kiểm SAI` : '\nToàn bộ phép kiểm ĐÚNG');
 process.exit(hong ? 1 : 0);

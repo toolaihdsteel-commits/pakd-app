@@ -6,7 +6,7 @@
 // Chạy:  npx vite-node tools/kiem-giathitruong.mjs
 import {
   gopTheoNgay, laPhienSMM, locPhienSMM, thongKeSMM, sma30TheoPhien,
-  ngayMongDoi, doCuGia, nhanNgay, ngayGiaSMM,
+  ngayMongDoi, doCuGia, nhanNgay, ngayGiaSMM, tyGiaHien,
 } from '../src/lib/giathitruong.js';
 
 let hong = 0;
@@ -135,6 +135,13 @@ ok('dòng phiên → smm_date', ngayGiaSMM(p[0], p) === '2026-12-04');
 ok('dòng lấp giá → smm_date gốc', ngayGiaSMM(dong('2026-12-07', 100, { smm_date: '2026-12-04' }), p) === '2026-12-04');
 ok('dòng cuối tuần cũ ghi smm_date = date → ngày phiên liền trước', ngayGiaSMM(dong('2026-12-05', 100), p) === '2026-12-04');
 ok('không có smm_date → rỗng', ngayGiaSMM({ date: '2026-12-07', smm_cny: 800 }, p) === '');
+
+console.log('── Tỷ giá hiển thị ──');
+const tg = (r, l) => JSON.stringify(tyGiaHien(r, l));
+ok('có tỷ giá VCB đúng ngày → nguồn vcb', tg({ usd_vcb: 26100, usd_vnd: 26050 }, 'usd') === '{"v":26100,"nguon":"vcb"}');
+ok('_vcb rỗng → giữa thị trường', tg({ cny_vcb: '', cny_vnd: '3650' }, 'cny') === '{"v":3650,"nguon":"tt"}');
+ok('máy chủ cũ không có trường _vcb → giữa thị trường', tg({ usd_vnd: 26050 }, 'usd') === '{"v":26050,"nguon":"tt"}');
+ok('không có gì → null', tg({ usd_vcb: 0, usd_vnd: '' }, 'usd') === '{"v":null,"nguon":""}');
 
 console.log(hong ? `\n${hong} phép kiểm SAI` : '\nToàn bộ phép kiểm ĐÚNG');
 process.exit(hong ? 1 : 0);

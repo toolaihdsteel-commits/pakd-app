@@ -108,6 +108,14 @@ export const doCuGia = (loai, ngayGia, bayGio) => {
   return { khongRo: false, cu: soPhien >= 1, soPhien, ngay };
 };
 
+/** Tỷ giá để hiển thị: VCB chuyển khoản đúng ngày, không có thì giữa thị trường. */
+export const tyGiaHien = (r, loai) => {
+  const vcb = so(r?.[`${loai}_vcb`]);
+  if (vcb > 0) return { v: vcb, nguon: 'vcb' };
+  const tt = so(r?.[`${loai}_vnd`]);
+  return tt > 0 ? { v: tt, nguon: 'tt' } : { v: null, nguon: '' };
+};
+
 export const nhanNgay = (iso) => {
   const m = /^\d{4}-(\d{2})-(\d{2})/.exec(String(iso || ''));
   return m ? `${m[2]}/${m[1]}` : '';
