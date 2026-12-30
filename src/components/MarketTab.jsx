@@ -186,9 +186,9 @@ export const MarketTab=({
                   <button key={k} className={`btn btn-sm ${marketRange.preset===k?'btn-purple':'btn-ghost'}`} style={{padding:'2px 8px',fontSize:'.66rem'}} onClick={()=>setMarketRange(p=>({...p,preset:k}))}>{l}</button>
                 ))}
                 <span style={{fontSize:'.64rem',fontWeight:700,color:'#64748b',marginLeft:4}}>hoặc từ</span>
-                <input type="date" className="inp inp-xs" style={{width:124}} value={marketRange.from} onChange={e=>setMarketRange(p=>({...p,preset:'custom',from:e.target.value}))}/>
+                <input type="date" className="inp inp-xs m-o-ngay" style={{width:124}} value={marketRange.from} onChange={e=>setMarketRange(p=>({...p,preset:'custom',from:e.target.value}))}/>
                 <span style={{fontSize:'.64rem',fontWeight:700,color:'#64748b'}}>đến</span>
-                <input type="date" className="inp inp-xs" style={{width:124}} value={marketRange.to} onChange={e=>setMarketRange(p=>({...p,preset:'custom',to:e.target.value}))}/>
+                <input type="date" className="inp inp-xs m-o-ngay" style={{width:124}} value={marketRange.to} onChange={e=>setMarketRange(p=>({...p,preset:'custom',to:e.target.value}))}/>
               </div>
               <label style={{display:'flex',gap:5,alignItems:'center',fontSize:'.66rem',fontWeight:800,color:'#475569',cursor:'pointer'}} title="TQ đã HỦY hoàn thuế XK nhôm từ 01/12/2024 → NCC chào theo SMM GỒM VAT (mặc định tắt). Chỉ bật khi soi lịch sử các đợt mua trước 12/2024.">
                 <input type="checkbox" checked={smmExVat} onChange={e=>setSmmExVat(e.target.checked)}/> SMM trừ VAT 13% <span style={{fontWeight:600,color:'#94a3b8'}}>(chỉ cho lịch sử trước 12/2024)</span>

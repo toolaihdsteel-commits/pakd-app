@@ -502,7 +502,12 @@ const calcFinance=(invoiceVND,land,totalKg,inp)=>{
   else fin=invoiceVND*(inp.lcOpenFee/100)+invoiceVND*(inp.lcInterest/100)*(inp.lcDays/365)+(invoiceVND*inp.lcMargin/100+land.tax+land.freight)*(inp.capitalCostPercent/100)*(days/365);
   return{finVND:fin,finPerKg:totalKg>0?fin/totalKg:0};
 };
+// SỬA R20: lô mới CÓ giá CIF mà CHƯA có tỷ giá → giá về kho chưa tính được. Trước đây ra gần 0 rồi bị đem bình quân
+// với tồn kho, "GV BQ sau nhập" thấp sai (52.973 thay vì 100.751). Quy ước: số chưa tính được = null, giao diện
+// PHẢI tự kiểm null (fv(null) ra "0").
+const thieuTyGia=(p,inp)=>p.priceFC>0&&!(inp.exchangeRate>0);
 const calcProductBreakdown=(products,land,fin,totalKg,inp)=>products.map(p=>{
+  if(thieuTyGia(p,inp)) return{...p,invVND:null,landedRow:null,finRow:null,physPerKg:null,econPerKg:null};
   const ratio=totalKg>0?p.qtyKg/totalKg:0;
   const invVND=(p.qtyKg/1000)*p.priceFC*inp.exchangeRate;
   const mgmt=invVND*(inp.managementFee/100),tax=invVND*(inp.importTax/100);
@@ -598,8 +603,32 @@ const calcSkuBlend=(inventory,purchaseRows,sellingPrices,inputs,minStockMap,maxS
     const minStock=minStockMap[k]||0;const maxStock=maxStockMap[k]||null;
     const available=qtyAfter;const stockRatio=minStock>0?available/minStock:999;
     const stockStatus=maxStock!==null&&available>maxStock?'OVER':stockRatio<0.8?'LOW':stockRatio>2?'EXCESS':'OK';
-    return{...p,skuKey:k,skuLbl:skuLabel(p),avgCurrent,avgStock,avgTransit,qtyStock,qtyTransit,qtyExisting,avgAfter,veKhoPerKg,qtyAfter,breakEven,custFin,sellPrice,hasSellPrice,realProfitPerKg,profitPct,grossProfitVND,isRisk,minStock,maxStock,available,stockRatio,stockStatus};
+    const kq={...p,skuKey:k,skuLbl:skuLabel(p),avgCurrent,avgStock,avgTransit,qtyStock,qtyTransit,qtyExisting,avgAfter,veKhoPerKg,qtyAfter,breakEven,custFin,sellPrice,hasSellPrice,realProfitPerKg,profitPct,grossProfitVND,isRisk,minStock,maxStock,available,stockRatio,stockStatus,thieuTyGia:false};
+    // SỬA R20: thiếu tỷ giá → mọi số suy ra từ giá về kho là "chưa tính được"; tồn, giá bán, Min/Max vẫn giữ
+    return thieuTyGia(p,inputs)?{...kq,thieuTyGia:true,veKhoPerKg:null,avgAfter:null,custFin:null,breakEven:null,realProfitPerKg:null,profitPct:null,grossProfitVND:null,isRisk:null}:kq;
   });
+};
+// Tổng hợp cả lô (tách từ useMemo `result` của App.jsx để kiểm được — SỬA R20). Chỉ cần 1 dòng thiếu tỷ giá
+// là các số tổng / BQ thành null: bình quân thiếu một dòng cũng sai như bình quân với giá 0.
+const calcTongPA=(rows,blends,inventory,fin,inputs)=>{
+  const allInvRows=inventory.map(r=>({qtyKg:parseFloat(r.qtyKg)||0,avgCost:parseFloat(r.avgCost)||0}));
+  const newPurchRows=rows.map(r=>({qtyKg:r.qtyKg,avgCost:r.physPerKg}));
+  const globalAvgBefore=weightedAvg(allInvRows);
+  const hasLowStock=blends.some(b=>b.stockStatus==='LOW');
+  const allPriced=blends.every(b=>b.hasSellPrice);
+  if(blends.some(b=>b.thieuTyGia)) return{thieuTyGia:true,globalAvgBefore,globalAvgAfter:null,globalBreakEven:null,hasRisk:null,hasLowStock,rec:{txt:'⚠ NHẬP TỶ GIÁ',cls:'ty'},totalGrossProfit:null,totalQtyPriced:null,avgProfitPerKg:null,allPriced};
+  const globalAvgAfter=weightedAvg([...allInvRows,...newPurchRows]);
+  let globalBreakEven=0;
+  const totalBlendQty=blends.reduce((sum,b)=>sum+b.qtyAfter,0);
+  if(totalBlendQty>0) globalBreakEven=blends.reduce((sum,b)=>sum+(b.breakEven*b.qtyAfter),0)/totalBlendQty;
+  else globalBreakEven=globalAvgAfter*(1+inputs.businessRiskPercent/100)+fin.finPerKg;
+  const hasRisk=blends.some(b=>b.isRisk);
+  const blendsWithPrice=blends.filter(b=>b.grossProfitVND!=null);
+  const totalGrossProfit=blendsWithPrice.reduce((s,b)=>s+b.grossProfitVND,0);
+  const totalQtyPriced=blendsWithPrice.reduce((s,b)=>s+b.qtyKg,0);
+  const avgProfitPerKg=totalQtyPriced>0?totalGrossProfit/totalQtyPriced:null;
+  const rec=!hasRisk?(totalGrossProfit>0?{txt:'✓ NÊN MUA – CÓ LÃI',cls:'tg'}:{txt:'HÒA VỐN – CÂN NHẮC',cls:'tb'}):{txt:'⚠ RỦI RO – XEM LẠI',cls:'tr'};
+  return{thieuTyGia:false,globalAvgBefore,globalAvgAfter,globalBreakEven,hasRisk,hasLowStock,rec,totalGrossProfit,totalQtyPriced,avgProfitPerKg,allPriced};
 };
 const calcInventoryValue=(inventoryRows)=>inventoryRows.reduce((s,r)=>s+(parseFloat(r.qtyKg)||0)*(parseFloat(r.avgCost)||0),0);
 const calcAlloySummary=(inventory,finPerKg,inputs,purchaseRows)=>{
@@ -627,21 +656,22 @@ const calcAlloySummary=(inventory,finPerKg,inputs,purchaseRows)=>{
   const globalCoatedCostValue=inventory.filter(r=>(r.coating||'KP')==='1E').reduce((s,r)=>s+(parseFloat(r.qtyKg)||0)*(parseFloat(r.avgCost)||0),0);
   const globalPlainCostValue=inventory.filter(r=>(r.coating||'KP')!=='1E').reduce((s,r)=>s+(parseFloat(r.qtyKg)||0)*(parseFloat(r.avgCost)||0),0);
   const purchaseAlloyMap={};
-  (purchaseRows||[]).forEach(p=>{const a=p.alloy;if(!purchaseAlloyMap[a]) purchaseAlloyMap[a]={qtyKg:0,totalCost:0};purchaseAlloyMap[a].qtyKg+=p.qtyKg;purchaseAlloyMap[a].totalCost+=p.qtyKg*(p.physPerKg||0);});
+  (purchaseRows||[]).forEach(p=>{const a=p.alloy;if(!purchaseAlloyMap[a]) purchaseAlloyMap[a]={qtyKg:0,totalCost:0};purchaseAlloyMap[a].qtyKg+=p.qtyKg;if(p.physPerKg===null) purchaseAlloyMap[a].thieuTyGia=true;else purchaseAlloyMap[a].totalCost+=p.qtyKg*(p.physPerKg||0);}); // SỬA R20: null = thiếu tỷ giá, không cộng như giá 0
   const alloyStats=Object.values(alloyMap).map(g=>{
     const avgBefore=g.totalKg>0?g.totalCostValue/g.totalKg:0;
     const pa=purchaseAlloyMap[g.alloy]||{qtyKg:0,totalCost:0};
     const totalAfterKg=g.totalKg+pa.qtyKg;const totalAfterValue=g.totalCostValue+pa.totalCost;
-    const avgAfter=totalAfterKg>0?totalAfterValue/totalAfterKg:avgBefore;
+    const avgAfter=pa.thieuTyGia?null:totalAfterKg>0?totalAfterValue/totalAfterKg:avgBefore;
     const custFin=avgAfter*(inputs.lendingRate/100)*(inputs.customerCreditDays/365);
-    const breakEven=avgAfter+(finPerKg||0)+custFin;
+    const breakEven=pa.thieuTyGia?null:avgAfter+(finPerKg||0)+custFin;
     return{alloy:g.alloy,totalKg:g.totalKg,totalCostValue:g.totalCostValue,coatedKg:g.coatedKg,plainKg:g.plainKg,coatedCostValue:g.coatedCostValue,plainCostValue:g.plainCostValue,avgBefore,avgAfter,breakEven};
   });
   const allPRows=Object.values(purchaseAlloyMap);
   const globalAfterKg=globalKg+allPRows.reduce((s,p)=>s+p.qtyKg,0);
-  const globalAfterValue=globalCostValue+allPRows.reduce((s,p)=>s+p.totalCost,0);
-  const globalAvgAfter=globalAfterKg>0?globalAfterValue/globalAfterKg:globalAvg;
-  const globalBreakEven=globalAvgAfter*(1+(inputs.businessRiskPercent||0)/100)+(finPerKg||0);
+  const coThieu=allPRows.some(p=>p.thieuTyGia);
+  const globalAfterValue=coThieu?null:globalCostValue+allPRows.reduce((s,p)=>s+p.totalCost,0);
+  const globalAvgAfter=coThieu?null:globalAfterKg>0?globalAfterValue/globalAfterKg:globalAvg;
+  const globalBreakEven=coThieu?null:globalAvgAfter*(1+(inputs.businessRiskPercent||0)/100)+(finPerKg||0);
   return{alloyStats,globalKg,globalCostValue,globalAvg,globalAvgAfter,globalBreakEven,globalAfterKg,globalAfterValue,globalCoatedKg,globalPlainKg,globalCoatedCostValue,globalPlainCostValue,stockKg,transitKg,stockCostValue,transitCostValue};
 };
 const calcLimitsWarnings=(limitsData,inventory)=>{
@@ -704,4 +734,4 @@ const defInputs={
   finCostPct: 1.5, // Được dùng như Chi phí Công Nợ (CN) trong mode fixed
 };
 
-export {tenNguoiCho,chuanMa,soHuuHan,timDongGia,khoaDongGia,sanTruocCuaNhom,giaNhapNhom,taoEffQ,skuCuaNhom,ALLOYS,PIN_SALT,hashPin,pinMatches,findByPin,COMBINING,DEFAULT_MGMT_GROUPS,GSHEET_CASHFLOW,GSHEET_FLOOR_HISTORY,GSHEET_INVENTORY,GSHEET_LIMITS,GSHEET_MINSTOCK,GSHEET_MONTHLY_REVENUE,GSHEET_PO,GSHEET_UPDATED_IMPORT,LENGTHS,TEMPERS,THICKS,WIDTHS,approvalProgress,calcAlloySummary,calcFinance,calcFloorForSku,calcFloorPricePerSku,calcInventoryValue,calcInvoice,calcLanded,calcLimitsWarnings,calcMgmtGroups,calcProductBreakdown,calcSkuBlend,coatingFromGSheet,coatingShort,defInputs,defInventory,defLimits,defMinStock,defProducts,defSP,defUpdatedImport,expandWildcardProducts,fetchCsv,fetchText,filterLatestUIP,filterPrevWeekUIP,findSellPrice,findUpdatedImportPrice,fpct,fu,fv,groupBySku,normDim,normThick,parseCsv,parsePOData,parseVNDate,pn,poGet,poNum,sha256,skuKey,skuKeyNorm,skuLabel,stepOf,stripVN,uid,weightedAvg};
+export {tenNguoiCho,chuanMa,soHuuHan,timDongGia,khoaDongGia,sanTruocCuaNhom,giaNhapNhom,taoEffQ,skuCuaNhom,ALLOYS,PIN_SALT,hashPin,pinMatches,findByPin,COMBINING,DEFAULT_MGMT_GROUPS,GSHEET_CASHFLOW,GSHEET_FLOOR_HISTORY,GSHEET_INVENTORY,GSHEET_LIMITS,GSHEET_MINSTOCK,GSHEET_MONTHLY_REVENUE,GSHEET_PO,GSHEET_UPDATED_IMPORT,LENGTHS,TEMPERS,THICKS,WIDTHS,approvalProgress,calcAlloySummary,calcFinance,calcFloorForSku,calcFloorPricePerSku,calcInventoryValue,calcInvoice,calcLanded,calcLimitsWarnings,calcMgmtGroups,calcProductBreakdown,calcSkuBlend,calcTongPA,coatingFromGSheet,coatingShort,defInputs,defInventory,defLimits,defMinStock,defProducts,defSP,defUpdatedImport,expandWildcardProducts,fetchCsv,fetchText,filterLatestUIP,filterPrevWeekUIP,findSellPrice,findUpdatedImportPrice,fpct,fu,fv,groupBySku,normDim,normThick,parseCsv,parsePOData,parseVNDate,pn,poGet,poNum,sha256,skuKey,skuKeyNorm,skuLabel,stepOf,stripVN,uid,weightedAvg};

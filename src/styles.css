@@ -199,6 +199,10 @@ select.inp option{background:#ffffff;}
 
   /* ── Ô nhập & nút: đủ lớn để chạm; font 16px chống iOS tự zoom khi focus ── */
   .is-mobile .inp{font-size:16px !important;min-height:38px;}
+  /* SỬA R20: ô có bề rộng cố định trong style bị chữ 16px làm cắt ("Cố đị", "VD 2600", "nn/mm/yyy") → nới riêng trên điện thoại */
+  .is-mobile .m-o-cn{width:118px !important;}
+  .is-mobile .m-o-tygia{width:108px !important;}
+  .is-mobile .m-o-ngay{width:152px !important;}
   .is-mobile .btn{min-height:36px;}
   .is-mobile .btn-xs{min-height:32px;}
   .is-mobile .status-btn{min-height:32px;}
