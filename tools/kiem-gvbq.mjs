@@ -13,6 +13,7 @@ const C=await import('../src/lib/core.js');
 const {default:React}=await import('react');
 const {renderToString}=await import('react-dom/server');
 const {App}=await import('../src/App.jsx');
+const {OSoPhuongAn}=await import('../src/components/MarketTab.jsx');
 
 let loi=0;
 // JSON.stringify biến NaN thành null → đổi sang chữ để NaN không lọt qua phép so với null
@@ -88,6 +89,20 @@ gan('[màn, thiếu] không còn số thấp sai',['52.973','48.824','NaN','unde
 gan('[màn, thiếu] không kết luận lãi / lỗ',['✓ LÃI','⚠ LỖ','≈ HÒA','>LÃI<','>LỖ<','>HÒA<','NÊN MUA','HÒA VỐN','RỦI RO'].map(s=>dem(man,s)),Array(9).fill(0));
 dung('[màn, thiếu] có "⚠ nhập tỷ giá" ở thẻ SKU và bản in',dem(man.split('print-container')[0],'⚠ nhập tỷ giá')>=2&&dem(man.split('print-container')[1]||'','⚠ nhập tỷ giá')>=2);
 dung('[màn, 26.000] đủ số đúng, không còn nhắc tỷ giá',['100.751','98.565','102.129','100.511','+2.249','⚠ LỖ','✓ LÃI'].every(s=>manCo.includes(s))&&!manCo.includes('⚠ nhập tỷ giá')&&!manCo.includes('NaN'));
+
+// 4) Ô số của phương án đã lưu (bảng so sánh ở tab Thị trường): null = lưu lúc chưa có tỷ giá
+const oPA=s=>renderToString(React.createElement('table',null,React.createElement('tbody',null,React.createElement('tr',null,React.createElement(OSoPhuongAn,{s}))))).replace(/<!-- -->/g,'');
+const chuPA=s=>oPA(s).split('</td>').slice(0,-1).map(x=>x.replace(/<[^>]*>/g,''));
+const PA_NULL={globalAvgAfter:null,avgProfitPerKg:null,totalGrossProfit:null,hasRisk:null};
+gan('[PA lưu, thiếu tỷ giá] không ra 0, không "An toàn"',chuPA(PA_NULL),['⚠ nhập tỷ giá','—','—','—']);
+gan('[PA lưu, thiếu tỷ giá] không tô xanh như có lãi / an toàn',['#15803d','tag tg'].map(m=>dem(oPA(PA_NULL),m)),[0,0]);
+// Phương án có số: HTML ghim từ bản R19, phải y nguyên
+const PA_GHIM=[
+  [{"globalAvgAfter":100511.2,"avgProfitPerKg":1715.36,"totalGrossProfit":29161083.6,"hasRisk":true},"<table><tbody><tr><td class=\"mono\" style=\"text-align:right;padding-right:9px;color:#1d4ed8;font-weight:800\">100.511</td><td class=\"mono\" style=\"text-align:right;padding-right:9px;font-weight:800;color:#15803d\">+1.715</td><td class=\"mono\" style=\"text-align:right;padding-right:9px;font-weight:800;color:#15803d\">+29.161.084</td><td style=\"text-align:center\"><span class=\"tag tr\">⚠ Rủi ro</span></td></tr></tbody></table>"],
+  [{"globalAvgAfter":98000,"avgProfitPerKg":-250,"totalGrossProfit":-4250000,"hasRisk":false},"<table><tbody><tr><td class=\"mono\" style=\"text-align:right;padding-right:9px;color:#1d4ed8;font-weight:800\">98.000</td><td class=\"mono\" style=\"text-align:right;padding-right:9px;font-weight:800;color:#dc2626\">-250</td><td class=\"mono\" style=\"text-align:right;padding-right:9px;font-weight:800;color:#dc2626\">-4.250.000</td><td style=\"text-align:center\"><span class=\"tag tg\">✓ An toàn</span></td></tr></tbody></table>"],
+  [{"globalAvgAfter":98000,"avgProfitPerKg":null,"totalGrossProfit":0,"hasRisk":false},"<table><tbody><tr><td class=\"mono\" style=\"text-align:right;padding-right:9px;color:#1d4ed8;font-weight:800\">98.000</td><td class=\"mono\" style=\"text-align:right;padding-right:9px;font-weight:800;color:#94a3b8\">—</td><td class=\"mono\" style=\"text-align:right;padding-right:9px;font-weight:800;color:#15803d\">+0</td><td style=\"text-align:center\"><span class=\"tag tg\">✓ An toàn</span></td></tr></tbody></table>"],
+];
+PA_GHIM.forEach(([s,html],i)=>dung(`[PA lưu, có số ${i+1}] HTML y như R19`,oPA(s)===html));
 
 console.log(loi?`\n${loi} phép kiểm GV BQ lỗi`:'\nTất cả phép kiểm GV BQ sau nhập đạt');
 process.exit(loi?1:0);

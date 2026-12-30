@@ -5,6 +5,21 @@ import {fu,fv,parseVNDate} from '../lib/core';
 import {Ic} from './ui';
 import {gopTheoNgay,locPhienSMM,thongKeSMM,sma30TheoPhien,ngayGiaSMM,doCuGia,nhanNgay,tyGiaHien} from '../lib/giathitruong';
 
+// 4 ô số của một phương án đã lưu (BQ sau nhập, lãi/kg, tổng lãi, rủi ro). SỬA R20: null = lưu lúc chưa có tỷ giá,
+// KHÔNG được hiện thành 0 hay "An toàn" — tách ra để kiểm được bằng tools/kiem-gvbq.mjs
+export const OSoPhuongAn=({s})=>(
+  <>
+    <td className="mono" style={{textAlign:'right',paddingRight:9,color:'#1d4ed8',fontWeight:800}}>{s.globalAvgAfter===null?<span style={{color:'#b45309',fontSize:'.68rem',fontStyle:'italic'}}>⚠ nhập tỷ giá</span>:fv(s.globalAvgAfter)}</td>
+    <td className="mono" style={{textAlign:'right',paddingRight:9,fontWeight:800,color:s.avgProfitPerKg!=null?(s.avgProfitPerKg>=0?'#15803d':'#dc2626'):'#94a3b8'}}>
+      {s.avgProfitPerKg!=null?(s.avgProfitPerKg>=0?'+':'')+fv(s.avgProfitPerKg):'—'}
+    </td>
+    <td className="mono" style={{textAlign:'right',paddingRight:9,fontWeight:800,color:s.totalGrossProfit===null?'#94a3b8':s.totalGrossProfit>=0?'#15803d':'#dc2626'}}>
+      {s.totalGrossProfit!=null?(s.totalGrossProfit>=0?'+':'')+fv(s.totalGrossProfit):'—'}
+    </td>
+    <td style={{textAlign:'center'}}>{s.hasRisk===null?'—':<span className={`tag ${s.hasRisk?'tr':'tg'}`}>{s.hasRisk?'⚠ Rủi ro':'✓ An toàn'}</span>}</td>
+  </>
+);
+
 // ═══ TAB 📈 THỊ TRƯỜNG — tách khỏi App.jsx (GĐ1, không đổi tính năng) ═══
 // marketData/marketErr/loadMarket VẪN nằm ở App.jsx vì bảng Giám đốc (#ceo) dùng chung.
 // Component này giữ state riêng của khung nhìn: bộ lọc, VAT, biểu đồ Chart.js.
@@ -322,14 +337,7 @@ export const MarketTab=({
                   <td className="mono" style={{textAlign:'right',paddingRight:9,color:'#15803d',fontWeight:700}}>{fv(s.totalKg)}</td>
                   <td className="mono" style={{textAlign:'right',paddingRight:9,color:'#b45309',fontWeight:700}}>{fu(s.invoiceUSD)}</td>
                   <td className="mono" style={{textAlign:'right',paddingRight:9,color:'#475569',fontWeight:700}}>{fv(s.globalAvgBefore)}</td>
-                  <td className="mono" style={{textAlign:'right',paddingRight:9,color:'#1d4ed8',fontWeight:800}}>{fv(s.globalAvgAfter)}</td>
-                  <td className="mono" style={{textAlign:'right',paddingRight:9,fontWeight:800,color:s.avgProfitPerKg!=null?(s.avgProfitPerKg>=0?'#15803d':'#dc2626'):'#94a3b8'}}>
-                    {s.avgProfitPerKg!=null?(s.avgProfitPerKg>=0?'+':'')+fv(s.avgProfitPerKg):'—'}
-                  </td>
-                  <td className="mono" style={{textAlign:'right',paddingRight:9,fontWeight:800,color:s.totalGrossProfit>=0?'#15803d':'#dc2626'}}>
-                    {s.totalGrossProfit!=null?(s.totalGrossProfit>=0?'+':'')+fv(s.totalGrossProfit):'—'}
-                  </td>
-                  <td style={{textAlign:'center'}}><span className={`tag ${s.hasRisk?'tr':'tg'}`}>{s.hasRisk?'⚠ Rủi ro':'✓ An toàn'}</span></td>
+                  <OSoPhuongAn s={s}/>
                   <td style={{textAlign:'center'}}>
                     <div style={{display:'flex',gap:4,justifyContent:'center'}}>
                       <button className="btn btn-solid btn-xs" title="Tải lại lô hàng & thông số vào tab PAKD Mua" onClick={()=>{setProducts(s.products);setInputs(s.inputs);setTab('main');}}>📂 Tải</button>
