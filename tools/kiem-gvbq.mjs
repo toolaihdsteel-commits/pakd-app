@@ -50,9 +50,9 @@ for(const tg of [0,undefined,null,NaN]){
   gan('[thiếu] tồn sau nhập + giá bán + GV hiện tại vẫn có',[blends[0].qtyAfter,blends[0].sellPrice,Math.round(blends[0].avgCurrent)],[24986,103000,99478]);
   gan2('[thiếu] BQ trước nhập vẫn có',tong.globalAvgBefore,C.weightedAvg(TON));
 }
-{ // Lô trộn: một dòng chưa điền giá CIF → chỉ dòng CÓ giá là thiếu tỷ giá; tổng vẫn chưa tính được
+{ // Lô trộn: một dòng chưa điền giá CIF, cả lô chưa có tỷ giá → nhắc tỷ giá trước ở cả hai dòng
   const {blends,tong}=tinh(0,[LO[0],{...LO[1],priceFC:0}]);
-  gan('[lô trộn] cờ thiếu tỷ giá từng dòng',blends.map(b=>b.thieuTyGia),[true,false]);
+  gan('[lô trộn] mã thiếu từng dòng',blends.map(b=>b.thieu),['tygia','tygia']);
   gan('[lô trộn] tổng chưa tính được',tong.globalAvgAfter,null);
 }
 { // Bảng theo mác

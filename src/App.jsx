@@ -2,7 +2,8 @@ import React from 'react';
 const {useState,useEffect,useRef,useMemo,useCallback,Component}=React;
 import {bienTheKhoa,khoaSku,nhanSku} from './lib/chuanhoa';
 import {PADangDungBar,docPADangDung,ghiPADangDung,dauPA,ngayGioPA,ngayNganPA,tuoiPA} from './components/PADangDung';
-import {tenNguoiCho,giaNhapNhom,skuCuaNhom,taoEffQ,sanTruocCuaNhom,ALLOYS,COMBINING,DEFAULT_MGMT_GROUPS,GSHEET_CASHFLOW,GSHEET_FLOOR_HISTORY,GSHEET_INVENTORY,GSHEET_LIMITS,GSHEET_MINSTOCK,GSHEET_PO,GSHEET_UPDATED_IMPORT,LENGTHS,TEMPERS,THICKS,WIDTHS,approvalProgress,findByPin,hashPin,pinMatches,calcFinance,calcInventoryValue,calcFloorPricePerSku,calcInvoice,calcLanded,calcMgmtGroups,calcProductBreakdown,calcSkuBlend,calcTongPA,coatingFromGSheet,defInputs,defInventory,defLimits,defMinStock,defProducts,defSP,defUpdatedImport,expandWildcardProducts,fetchCsv,fetchText,filterLatestUIP,filterPrevWeekUIP,findUpdatedImportPrice,fu,fv,groupBySku,normThick,parseCsv,parsePOData,parseVNDate,pn,sha256,skuKey,skuKeyNorm,skuLabel,stepOf,stripVN,uid,weightedAvg} from './lib/core';
+import {InDongTien} from './components/InDongTien';
+import {NHAC_THIEU,chuaCoTien,tenNguoiCho,giaNhapNhom,skuCuaNhom,taoEffQ,sanTruocCuaNhom,ALLOYS,COMBINING,DEFAULT_MGMT_GROUPS,GSHEET_CASHFLOW,GSHEET_FLOOR_HISTORY,GSHEET_INVENTORY,GSHEET_LIMITS,GSHEET_MINSTOCK,GSHEET_PO,GSHEET_UPDATED_IMPORT,LENGTHS,TEMPERS,THICKS,WIDTHS,approvalProgress,findByPin,hashPin,pinMatches,calcFinance,calcInventoryValue,calcFloorPricePerSku,calcInvoice,calcLanded,calcMgmtGroups,calcProductBreakdown,calcSkuBlend,calcTongPA,coatingFromGSheet,defInputs,defInventory,defLimits,defMinStock,defProducts,defSP,defUpdatedImport,expandWildcardProducts,fetchCsv,fetchText,filterLatestUIP,filterPrevWeekUIP,findUpdatedImportPrice,fu,fv,groupBySku,normThick,parseCsv,parsePOData,parseVNDate,pn,sha256,skuKey,skuKeyNorm,skuLabel,stepOf,stripVN,uid,weightedAvg} from './lib/core';
 import {getCurrentWeekLabel,matchWeekLabel,parseCashFlowCSV} from './lib/cashflow';
 import {FilterBar,Ic,LimitBar,SkuLabelCell,SkuSel} from './components/ui';
 import {CashFlowTab,EastMoneyChart,KhungTab,MarketTab,datGasUrl,taiChart} from './lib/napcham';
@@ -2209,7 +2210,7 @@ URL.revokeObjectURL(url);
                   <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:8}}>
                     <div style={{minWidth:0,cursor:'pointer'}} onClick={()=>setCeoOpen(p=>({...p,['pa:'+f.name]:!p['pa:'+f.name]}))}>
                       <div style={{fontWeight:900,fontSize:'.78rem',color:'#0f172a',whiteSpace:'nowrap',overflow:'hidden',textOverflow:'ellipsis'}}>{f.name.replace('.json','')}</div>
-                      <div style={{fontSize:'.64rem',fontWeight:700,color:'#64748b'}}>Trình: {f._requestedBy} · {fv(f._totalKg)} kg · <b style={{color:'#b45309'}}>{(f._totalVND/1e9).toFixed(2)} tỷ</b></div>
+                      <div style={{fontSize:'.64rem',fontWeight:700,color:'#64748b'}}>Trình: {f._requestedBy} · {fv(f._totalKg)} kg · <b style={{color:'#b45309'}}>{chuaCoTien(f._totalVND,f._totalKg,f._products,f._exchangeRate)||(f._totalVND/1e9).toFixed(2)+' tỷ'}</b></div>
                       {f._requestNote&&<div style={{fontSize:'.62rem',color:'#475569',fontStyle:'italic',marginTop:1}}>📝 {f._requestNote}</div>}
                     </div>
                     {(()=>{
@@ -2225,7 +2226,7 @@ URL.revokeObjectURL(url);
                   </div>
                   {ceoOpen['pa:'+f.name]&&(
                     <div style={{marginTop:5,background:'#f8fafc',borderRadius:7,padding:'7px 9px'}}>
-                      <div style={{fontSize:'.62rem',fontWeight:700,color:'#475569'}}>Lưu lúc: {f._savedAt?new Date(f._savedAt).toLocaleString('vi-VN'):'?'} · {fv(f._totalKg)} kg · {(f._totalVND/1e9).toFixed(3)} tỷ{f._cfWeek?<> · 🚢 Cont về: <b>{f._cfWeek}</b></>:null}{f._exchangeRate>0?` · Tỷ giá ${fv(f._exchangeRate)}`:''}</div>
+                      <div style={{fontSize:'.62rem',fontWeight:700,color:'#475569'}}>Lưu lúc: {f._savedAt?new Date(f._savedAt).toLocaleString('vi-VN'):'?'} · {fv(f._totalKg)} kg · {chuaCoTien(f._totalVND,f._totalKg,f._products,f._exchangeRate)||(f._totalVND/1e9).toFixed(3)+' tỷ'}{f._cfWeek?<> · 🚢 Cont về: <b>{f._cfWeek}</b></>:null}{f._exchangeRate>0?` · Tỷ giá ${fv(f._exchangeRate)}`:''}</div>
                       {(f._products||[]).length>0&&(
                         <table style={{width:'100%',marginTop:5,fontSize:'.62rem',fontWeight:700,borderCollapse:'collapse'}}>
                           <thead><tr style={{color:'#94a3b8',textAlign:'right'}}><td style={{textAlign:'left'}}>MUA GÌ ({f._products.length} SKU)</td><td>KL kg</td><td>CIF $/t</td><td>Thành tiền</td></tr></thead>
@@ -2235,8 +2236,8 @@ URL.revokeObjectURL(url);
                               <tr key={k} style={{borderTop:'1px solid #e2e8f0',textAlign:'right'}}>
                                 <td style={{textAlign:'left',padding:'3px 0',fontWeight:800,color:'#0f172a'}}>{skuLabel(p)}</td>
                                 <td className="mono">{fv(p.qtyKg)}</td>
-                                <td className="mono">{fv(p.priceFC)}</td>
-                                <td className="mono" style={{fontWeight:800}}>{f._exchangeRate>0?fv(usd*f._exchangeRate/1e6)+' tr':fu(usd)}</td>
+                                <td className="mono">{p.priceFC>0?fv(p.priceFC):'—'}</td>
+                                <td className="mono" style={{fontWeight:800}}>{!(p.priceFC>0)?(p.qtyKg>0?'chưa có giá CIF':'—'):f._exchangeRate>0?fv(usd*f._exchangeRate/1e6)+' tr':fu(usd)}</td>
                               </tr>
                             );
                           })}</tbody>
@@ -2440,7 +2441,7 @@ URL.revokeObjectURL(url);
                     {[{l:'Invoice',v:result.invoiceVND,c:'#334155'},{l:`CP về kho ${inputs.managementFee}%`,v:result.mgmt,c:'#6d28d9'},{l:'CP TC',v:result.finVND,c:'#b91c1c'}].map((x,i)=>(
                       <div key={i} style={{display:'flex',justifyContent:'space-between',alignItems:'center',background:bg4,border:`1px solid ${border1}`,borderRadius:4,padding:'3px 8px'}}>
                         <span style={{fontSize:'.65rem',color:'#475569',fontWeight:700}}>{x.l}</span>
-                        <span className="mono" style={{fontSize:'.72rem',fontWeight:800,color:x.c}}>{fv(x.v)}</span>
+                        <span className="mono" style={{fontSize:'.72rem',fontWeight:800,color:x.v==null?'#b45309':x.c}}>{x.v!=null?fv(x.v):i===0?NHAC_THIEU[result.thieu]:'—'}</span>
                       </div>
                     ))}
                   </div>
@@ -2464,7 +2465,7 @@ URL.revokeObjectURL(url);
                 <>
                   <div style={{background:result.totalGrossProfit>0?'#f0fdf4':result.totalGrossProfit<0?'#fef2f2':'#eff6ff',border:`1px solid ${result.totalGrossProfit>0?'#86efac':result.totalGrossProfit<0?'#fca5a5':'#bfdbfe'}`,borderRadius:8,padding:'10px 11px',textAlign:'center'}}>
                     <div style={{fontSize:'.63rem',fontWeight:800,textTransform:'uppercase',letterSpacing:'.07em',marginBottom:5,display:'flex',alignItems:'center',justifyContent:'center',gap:4,color:result.totalGrossProfit>0?'#14532d':result.totalGrossProfit<0?'#7f1d1d':'#1e3a8a'}}><Ic.Money/> Lợi nhuận Đơn Hàng</div>
-                    {result.thieuTyGia?<div style={{padding:'6px 0',fontSize:'.78rem',color:'#b45309',fontWeight:800}}>⚠ nhập tỷ giá</div>:result.allPriced?(
+                    {result.thieu?<div style={{padding:'6px 0',fontSize:'.78rem',color:'#b45309',fontWeight:800}}>{NHAC_THIEU[result.thieu]}</div>:result.allPriced?(
                       <>
                         <div className="mono" style={{fontSize:'1.3rem',fontWeight:900,color:result.totalGrossProfit>=0?'#15803d':'#b91c1c',lineHeight:1.1}}>{result.totalGrossProfit>=0?'+':''}{fv(result.totalGrossProfit)}</div>
                         <div style={{fontSize:'.68rem',color:'#475569',fontWeight:600,marginTop:2}}>đ · toàn bộ lô</div>
@@ -2496,7 +2497,7 @@ URL.revokeObjectURL(url);
                   <Ic.Ship/><span style={{fontWeight:800,fontSize:'.86rem',color:'#0f172a'}}>Lô hàng dự định mua</span>
                   <span className="tag tb">{products.length} SKU</span>
                   {result&&<span className="tag ts mono">{fv(result.totalKg)} kg</span>}
-                  {result&&<span className="tag ty mono">{fu(result.invoiceUSD)}</span>}
+                  {result&&<span className="tag ty mono">{result.invoiceUSD==null?NHAC_THIEU.cif:fu(result.invoiceUSD)}</span>}
                   {/* ─── Chọn tuần Cont về (thanh toán) — dùng cho In A4 & tab Dòng Tiền ─── */}
                   <span style={{width:1,height:18,background:'#cbd5e1',margin:'0 2px'}}/>
                   <div style={{display:'flex',alignItems:'center',gap:5,background:'#eff6ff',border:'1px solid #bfdbfe',borderRadius:6,padding:'3px 8px'}} title="Tuần Container về cần thanh toán — dùng để In A4 dòng tiền & phân tích tab Dòng Tiền">
@@ -2591,7 +2592,7 @@ URL.revokeObjectURL(url);
                             <td style={{paddingLeft:4}}><SkuSel row={p} onChange={patch=>setProduct(p.id,patch)}/></td>
                             <td><input className="inp inp-xs mono" style={{textAlign:'right',color:'#15803d',fontWeight:700}} value={fv(p.qtyKg)} onChange={e=>setProduct(p.id,{qtyKg:pn(e.target.value)})}/></td>
                             <td><input type="number" className="inp inp-xs mono" style={{textAlign:'right',color:'#b45309',fontWeight:700}} value={p.priceFC} onChange={e=>setProduct(p.id,{priceFC:parseFloat(e.target.value)||0})}/></td>
-                            <td className="mono" style={{textAlign:'right',paddingRight:5,color:'#1e293b',fontWeight:700,fontSize:'.76rem'}}>{fu((p.qtyKg/1000)*p.priceFC)}</td>
+                            <td className="mono" style={{textAlign:'right',paddingRight:5,color:'#1e293b',fontWeight:700,fontSize:'.76rem'}}>{p.priceFC>0?fu((p.qtyKg/1000)*p.priceFC):'—'}</td>
                             <td style={{textAlign:'right',paddingRight:5}}>
                               {veKho?<span className="mono" style={{fontSize:'.8rem',fontWeight:700,color:'#15803d'}}>{fv(veKho)}</span>:<span style={{color:'#64748b'}}>—</span>}
                             </td>
@@ -2619,7 +2620,7 @@ URL.revokeObjectURL(url);
                         <td colSpan={2} style={{textAlign:'right',color:'#1e293b',fontSize:'.68rem',paddingRight:7}}>TỔNG / BQ</td>
                         <td className="mono" style={{textAlign:'right',paddingRight:5,color:'#15803d',fontSize:'.8rem'}}>{fv(result.totalKg)}</td>
                         <td/>
-                        <td className="mono" style={{textAlign:'right',paddingRight:5,color:'#b45309',fontSize:'.8rem'}}>{fu(result.invoiceUSD)}</td>
+                        <td className="mono" style={{textAlign:'right',paddingRight:5,color:'#b45309',fontSize:'.8rem'}}>{result.invoiceUSD==null?'—':fu(result.invoiceUSD)}</td>
                         <td className="mono" style={{textAlign:'right',paddingRight:5,color:'#1d4ed8',fontSize:'.8rem'}}>
                           {(()=>{
                             const totalKgProd=products.reduce((s,p)=>s+p.qtyKg,0);
@@ -2627,7 +2628,7 @@ URL.revokeObjectURL(url);
                               const vk=p.priceFC>0&&inputs.exchangeRate>0?(p.priceFC*inputs.exchangeRate*(1+(inputs.managementFee||0)/100))/1000:0;
                               return s+p.qtyKg*vk;
                             },0)/totalKgProd:0;
-                            return bqVeKho>0?fv(bqVeKho)+' avg':'—';
+                            return bqVeKho>0&&!result.thieu?fv(bqVeKho)+' avg':'—'; // SỬA R20: thiếu 1 dòng thì không bình quân với 0
                           })()}
                         </td>
                         <td/>
@@ -2648,6 +2649,7 @@ URL.revokeObjectURL(url);
                       const minRatio=minKg>0?curQtyAfter/minKg:null;
                       const isOverMax=maxKg!==null&&curQtyAfter>maxKg;
                       const minDelta=minKg>0?curQtyAfter-minKg:null;
+                      const nhac=NHAC_THIEU[b.thieu||(b.hasSellPrice&&b.isRisk===null?result.thieu:null)]; // SỬA R20: số còn thiếu khiến chưa kết luận được
                       const poInfo=poByKey[skuKeyNorm(b)];
                       const poRem=poInfo?poInfo.remaining:0;
                       const poList=poInfo?[...new Set(poInfo.pos.map(x=>x.po))]:[];
@@ -2664,7 +2666,7 @@ URL.revokeObjectURL(url);
                           </div>
                           <div style={{display:'flex',gap:4,flexDirection:'column',alignItems:'flex-end'}}>
                             {/* Cỡ chữ Tags tăng từ .63rem -> .7rem */}
-                            {b.thieuTyGia?<span className="tag ty" style={{fontSize:'.7rem', padding:'3px 8px'}}>⚠ nhập tỷ giá</span>:b.hasSellPrice
+                            {nhac?<span className="tag ty" style={{fontSize:'.7rem', padding:'3px 8px'}}>{nhac}</span>:b.hasSellPrice
                               ?<span className={`tag ${b.isRisk?'tr':b.realProfitPerKg>0?'tg':'ty'}`} style={{fontSize:'.7rem', padding:'3px 8px'}}>{b.isRisk?'⚠ LỖ':b.realProfitPerKg>0?'✓ LÃI':'≈ HÒA'}</span>
                               :<span className="tag ts" style={{fontSize:'.7rem', padding:'3px 8px'}}>Chưa có giá</span>}
                             {isOverMax&&<span className="tag tp pulse" style={{fontSize:'.7rem', padding:'3px 8px'}}>🟣 QUÁ MAX</span>}
@@ -2699,7 +2701,7 @@ URL.revokeObjectURL(url);
                           </div>
                           <div style={{background:'#eff6ff',border:'1px solid #bfdbfe',borderRadius:5,padding:'5px 8px'}}>
                             <div style={{fontSize:'.65rem',color:'#475569',fontWeight:700}}>GV BQ sau nhập</div>
-                            {b.avgAfter==null?<div style={{fontSize:'.68rem',color:'#b45309',fontWeight:700,fontStyle:'italic',marginTop:2}}>⚠ nhập tỷ giá</div>:<div className="mono" style={{fontSize:'.85rem',fontWeight:800,color:'#1d4ed8',marginTop:2}}>{fv(b.avgAfter)}</div>}
+                            {b.avgAfter==null?<div style={{fontSize:'.68rem',color:'#b45309',fontWeight:700,fontStyle:'italic',marginTop:2}}>{NHAC_THIEU[b.thieu]}</div>:<div className="mono" style={{fontSize:'.85rem',fontWeight:800,color:'#1d4ed8',marginTop:2}}>{fv(b.avgAfter)}</div>}
                           </div>
                           <div style={{background:b.hasSellPrice&&b.realProfitPerKg!=null&&b.realProfitPerKg>=0?'#f0fdf4':'#fef2f2',border:'1px solid #cbd5e1',borderRadius:5,padding:'5px 8px'}}>
                             <div style={{fontSize:'.65rem',color:'#475569',fontWeight:700}}>VNĐ/Kg</div>
@@ -3898,7 +3900,7 @@ URL.revokeObjectURL(url);
           <div className="print-section">
             <div className="print-section-title">I. Thông số</div>
             <div className="print-grid-4">
-              <div className="print-box"><div className="print-box-title">Tỷ giá USD</div><div className="print-box-value">{fv(inputs.exchangeRate)}</div></div>
+              <div className="print-box"><div className="print-box-title">Tỷ giá USD</div><div className="print-box-value">{inputs.exchangeRate>0?fv(inputs.exchangeRate):NHAC_THIEU.tygia}</div></div>
               <div className="print-box"><div className="print-box-title">CP về kho %</div><div className="print-box-value" style={{fontSize:'12pt',color:'#6d28d9'}}>{inputs.managementFee}%</div></div>
               <div className="print-box"><div className="print-box-title">Thanh toán</div><div className="print-box-value text-blue">{inputs.paymentMethod}</div></div>
               <div className="print-box"><div className="print-box-title">Tổng khối lượng</div><div className="print-box-value text-green">{fv(result.totalKg)} kg</div></div>
@@ -3938,9 +3940,9 @@ URL.revokeObjectURL(url);
                       <td style={{textAlign:'left'}}>{b.alloy} {b.temper}</td>
                       <td>{b.thickness}×{b.width}×{b.length} [{b.coating==='1E'?'PE':'NOPE'}]</td>
                       <td>{fv(b.qtyKg)}</td>
-                      <td>{fv(b.priceFC)}</td>
+                      <td>{b.priceFC>0?fv(b.priceFC):'—'}</td>
                       <td>{b.veKhoPerKg==null?'—':fv(b.veKhoPerKg)}</td>
-                      <td style={{fontWeight:'bold',color:'#1d4ed8'}}>{b.avgAfter==null?'⚠ nhập tỷ giá':fv(b.avgAfter)}</td>
+                      <td style={{fontWeight:'bold',color:'#1d4ed8'}}>{b.avgAfter==null?NHAC_THIEU[b.thieu]:fv(b.avgAfter)}</td>
                       <td style={{fontWeight:'bold',color:'#15803d'}}>{b.hasSellPrice?fv(b.sellPrice):'—'}</td>
                       <td className={b.realProfitPerKg!=null?(b.realProfitPerKg>=0?'text-green':'text-red'):''}>
                         {b.realProfitPerKg!=null?(b.realProfitPerKg>=0?'+':'')+fv(b.realProfitPerKg):'—'}
@@ -3961,10 +3963,10 @@ URL.revokeObjectURL(url);
                   <td colSpan={2} style={{textAlign:'right'}}>TỔNG / BQ</td>
                   <td>{fv(result.totalKg)}</td>
                   <td></td>
-                  <td>{result.thieuTyGia?'—':fv(result.blends.reduce((s,b)=>s+b.qtyKg*(b.veKhoPerKg||0),0)/(result.totalKg||1))}</td>
-                  <td style={{color:'#1d4ed8',fontWeight:'bold'}}>{result.globalAvgAfter==null?'⚠ nhập tỷ giá':fv(result.globalAvgAfter)}</td>
+                  <td>{result.thieu?'—':fv(result.blends.reduce((s,b)=>s+b.qtyKg*(b.veKhoPerKg||0),0)/(result.totalKg||1))}</td>
+                  <td style={{color:'#1d4ed8',fontWeight:'bold'}}>{result.globalAvgAfter==null?NHAC_THIEU[result.thieu]:fv(result.globalAvgAfter)}</td>
                   <td style={{color:'#15803d',fontWeight:'bold'}}>{(()=>{const priced=result.blends.filter(b=>b.hasSellPrice);const totKg=priced.reduce((s,b)=>s+(b.qtyKg||0),0);return totKg>0?fv(priced.reduce((s,b)=>s+(b.qtyKg||0)*(b.sellPrice||0),0)/totKg):'—';})()}</td>
-                  <td className={result.thieuTyGia?'':result.avgProfitPerKg>=0?'text-green':'text-red'}>
+                  <td className={result.thieu?'':result.avgProfitPerKg>=0?'text-green':'text-red'}>
                     {result.avgProfitPerKg!=null?(result.avgProfitPerKg>=0?'+':'')+fv(result.avgProfitPerKg):'—'}
                   </td>
                   <td className={(()=>{const p=result.avgProfitPerKg!=null&&result.globalAvgAfter>0?(result.avgProfitPerKg/result.globalAvgAfter*100):null;return p===null?'':p>=0?'text-green':'text-red';})()}>
@@ -3980,13 +3982,13 @@ URL.revokeObjectURL(url);
             <div className="print-grid-4">
               <div className="print-box">
                 <div className="print-box-title">Lợi nhuận Đơn hàng</div>
-                <div className="print-box-value" style={{color:result.thieuTyGia?'#334155':result.totalGrossProfit>=0?'#166534':'#991b1b',fontSize:'13pt'}}>
+                <div className="print-box-value" style={{color:result.thieu?'#334155':result.totalGrossProfit>=0?'#166534':'#991b1b',fontSize:'13pt'}}>
                   {result.totalGrossProfit!=null?(result.totalGrossProfit>=0?'+':'')+fv(result.totalGrossProfit)+'đ':'—'}
                 </div>
               </div>
               <div className="print-box">
                 <div className="print-box-title">BQ Lãi/kg</div>
-                <div className="print-box-value" style={{color:result.thieuTyGia?'#334155':result.avgProfitPerKg>=0?'#166534':'#991b1b',fontSize:'13pt'}}>
+                <div className="print-box-value" style={{color:result.thieu?'#334155':result.avgProfitPerKg>=0?'#166534':'#991b1b',fontSize:'13pt'}}>
                   {result.avgProfitPerKg!=null?(result.avgProfitPerKg>=0?'+':'')+fv(result.avgProfitPerKg)+'đ':'—'}
                 </div>
               </div>
@@ -4011,43 +4013,7 @@ URL.revokeObjectURL(url);
             </div>
           </div>
           {/* IV. Dòng tiền tuần thanh toán đã chọn */}
-          {(()=>{
-            const targetWeek=cfMode==='manual'&&cfManualWeek?cfManualWeek:getCurrentWeekLabel();
-            const cfRow=cashFlowData.find(r=>matchWeekLabel(r.tuan,targetWeek));
-            const tongMua=result.invoiceVND||0;
-            const vat=tongMua*0.1;
-            const paMua=tongMua+vat;                       // PA Mua (gồm VAT)
-            const hanMucKH=cfRow?(cfRow.hanMuc||0):0;       // Hạn mức tuần (KH)
-            // Hạn mức sau khi mua PA này = Hạn mức tuần (KH) − PA Mua (gồm VAT)
-            const balanceAfterBuy=cfRow?(hanMucKH-paMua):null;
-            return(
-              <div className="print-section" style={{pageBreakInside:'avoid'}}>
-                <div className="print-section-title">IV. Dòng tiền tuần thanh toán — {targetWeek}{cfRow?` (${cfRow.thang||''})`:''}</div>
-                {cfRow?(
-                  <>
-                    <div className="print-grid-4">
-                      <div className="print-box"><div className="print-box-title">Tuần thanh toán</div><div className="print-box-value text-blue">{targetWeek}</div></div>
-                      <div className="print-box"><div className="print-box-title">PA mua (gồm VAT)</div><div className="print-box-value text-blue">{fv(paMua)}đ</div></div>
-                      <div className="print-box"><div className="print-box-title">Tổng chi KH (tuần)</div><div className="print-box-value">{fv(cfRow.tongChi||0)}đ</div></div>
-                      <div className="print-box"><div className="print-box-title">Tổng thu KH (tuần)</div><div className="print-box-value text-green">{fv(cfRow.tongThu||0)}đ</div></div>
-                    </div>
-                    <table className="print-table-a4" style={{marginTop:10}}>
-                      <thead><tr><th>Hạn mức tuần (KH)</th><th>PA Mua (gồm VAT)</th><th>Hạn mức sau khi mua PA này</th><th>Dòng ròng KH (Thu − Chi)</th></tr></thead>
-                      <tbody><tr>
-                        <td className={hanMucKH>=0?'text-green':'text-red'} style={{fontWeight:'bold'}}>{fv(hanMucKH)}đ</td>
-                        <td className="text-blue" style={{fontWeight:'bold'}}>{fv(paMua)}đ</td>
-                        <td className={balanceAfterBuy!=null&&balanceAfterBuy>=0?'text-green':'text-red'} style={{fontWeight:'bold'}}>{balanceAfterBuy!=null?fv(balanceAfterBuy)+'đ':'—'}{balanceAfterBuy!=null&&balanceAfterBuy<0?' ⚠ HỤT DÒNG':''}</td>
-                        <td className={(cfRow.rong||0)>=0?'text-green':'text-red'} style={{fontWeight:'bold'}}>{fv(cfRow.rong||0)}đ</td>
-                      </tr></tbody>
-                    </table>
-                    <div style={{fontSize:'8.5pt',fontStyle:'italic',marginTop:4,color:'#444'}}>Ghi chú: Hạn mức sau khi mua = Hạn mức tuần (KH) − PA Mua (gồm VAT). Tổng chi tuần đã gồm chi HĐ + chi ĐĐ + chi nội + chi khác.</div>
-                  </>
-                ):(
-                  <div style={{padding:'8px 0',fontStyle:'italic'}}>Không có dữ liệu Kế hoạch dòng tiền cho {targetWeek}. Vào tab Dòng Tiền để chọn tuần và Sync dữ liệu.</div>
-                )}
-              </div>
-            );
-          })()}
+          <InDongTien result={result} cashFlowData={cashFlowData} targetWeek={cfMode==='manual'&&cfManualWeek?cfManualWeek:getCurrentWeekLabel()}/>
           {/* V. Chi tiết SKU lô mua (cho người duyệt) */}
           {result?.blends?.length>0&&(
             <div className="print-section">
@@ -4061,13 +4027,13 @@ URL.revokeObjectURL(url);
                     <div key={b.skuKey+'_print_'+i} style={{border:'1px solid #000',borderRadius:4,padding:'8px 10px',pageBreakInside:'avoid',fontSize:'9pt'}}>
                       <div style={{display:'flex',justifyContent:'space-between',borderBottom:'1px solid #999',paddingBottom:4,marginBottom:5}}>
                         <div><strong style={{fontSize:'10.5pt'}}>{b.alloy} {b.temper}</strong> <span style={{fontFamily:'monospace'}}>{b.thickness}×{b.width}×{b.length} [{b.coating==='1E'?'PE':'NOPE'}]</span></div>
-                        <div style={{fontWeight:'bold'}}>{b.thieuTyGia?'⚠ nhập tỷ giá':b.hasSellPrice?(b.isRisk?'LỖ':b.realProfitPerKg>0?'LÃI':'HÒA'):'Chưa có giá'}</div>
+                        <div style={{fontWeight:'bold'}}>{NHAC_THIEU[b.thieu||(b.hasSellPrice&&b.isRisk===null?result.thieu:null)]||(b.hasSellPrice?(b.isRisk?'LỖ':b.realProfitPerKg>0?'LÃI':'HÒA'):'Chưa có giá')}</div>
                       </div>
                       <table style={{width:'100%',borderCollapse:'collapse',fontSize:'8.5pt'}}>
                         <tbody>
                           <tr><td style={{padding:'2px 4px'}}>Trong kho</td><td style={{textAlign:'right',fontFamily:'monospace'}}>{fv(b.qtyStock)} kg @ {fv(b.avgStock)}</td><td style={{padding:'2px 4px'}}>Đang về</td><td style={{textAlign:'right',fontFamily:'monospace'}}>{fv(b.qtyTransit)} kg @ {fv(b.avgTransit)}</td></tr>
                           <tr><td style={{padding:'2px 4px'}}>Lô mới</td><td style={{textAlign:'right',fontFamily:'monospace'}}>{fv(b.qtyKg)} kg @ {b.veKhoPerKg==null?'—':fv(b.veKhoPerKg)}</td><td style={{padding:'2px 4px'}}>GV BQ HT</td><td style={{textAlign:'right',fontFamily:'monospace'}}>{fv(b.avgCurrent)}</td></tr>
-                          <tr><td style={{padding:'2px 4px'}}>GV BQ sau nhập</td><td style={{textAlign:'right',fontFamily:'monospace',fontWeight:'bold',color:'#1d4ed8'}}>{b.avgAfter==null?'⚠ nhập tỷ giá':fv(b.avgAfter)}</td><td style={{padding:'2px 4px'}}>Giá bán tham chiếu</td><td style={{textAlign:'right',fontFamily:'monospace',fontWeight:'bold',color:'#15803d'}}>{b.hasSellPrice?fv(b.sellPrice):'—'}</td></tr>
+                          <tr><td style={{padding:'2px 4px'}}>GV BQ sau nhập</td><td style={{textAlign:'right',fontFamily:'monospace',fontWeight:'bold',color:'#1d4ed8'}}>{b.avgAfter==null?NHAC_THIEU[b.thieu]:fv(b.avgAfter)}</td><td style={{padding:'2px 4px'}}>Giá bán tham chiếu</td><td style={{textAlign:'right',fontFamily:'monospace',fontWeight:'bold',color:'#15803d'}}>{b.hasSellPrice?fv(b.sellPrice):'—'}</td></tr>
                           <tr><td style={{padding:'2px 4px'}}>Lãi/kg</td><td style={{textAlign:'right',fontFamily:'monospace',fontWeight:'bold'}} className={b.realProfitPerKg!=null?(b.realProfitPerKg>=0?'text-green':'text-red'):''}>{b.realProfitPerKg!=null?(b.realProfitPerKg>=0?'+':'')+fv(b.realProfitPerKg):'—'}</td><td style={{padding:'2px 4px'}}>% Lãi/BQSN</td><td style={{textAlign:'right',fontFamily:'monospace',fontWeight:'bold'}} className={b.profitPct==null?'':b.profitPct>=0?'text-green':'text-red'}>{b.profitPct!=null?(b.profitPct>=0?'+':'')+b.profitPct.toFixed(1)+'%':'—'}</td></tr>
                           <tr><td style={{padding:'2px 4px'}}>Tổng lãi lô</td><td style={{textAlign:'right',fontFamily:'monospace',fontWeight:'bold'}} className={b.grossProfitVND!=null?(b.grossProfitVND>=0?'text-green':'text-red'):''}>{b.grossProfitVND!=null?(b.grossProfitVND>=0?'+':'')+fv(b.grossProfitVND)+'đ':'—'}</td><td style={{padding:'2px 4px'}}>Tồn sau nhập</td><td style={{textAlign:'right',fontFamily:'monospace'}}>{fv(b.qtyAfter)} kg{minKg>0?(isOverMax?' (quá max)':minDelta>=0?` (dư +${fv(minDelta)})`:` (thiếu ${fv(Math.abs(minDelta))})`):''}</td></tr>
                         </tbody>
@@ -4350,7 +4316,7 @@ URL.revokeObjectURL(url);
                           </div>
                           <div style={{fontSize:'.66rem',color:'#0f172a',marginTop:3,fontWeight:700}}>
                             👤 Gửi: <span style={{color:'#1d4ed8'}}>{f._requestedBy}</span>
-                            {f._totalVND>0&&<span style={{marginLeft:10,color:'#475569',fontWeight:600}}>💰 {fv(f._totalVND/1e6)}tr · 📦 {fv(f._totalKg)}kg</span>}
+                            {(f._totalVND>0||chuaCoTien(f._totalVND,f._totalKg,f._products,f._exchangeRate))&&<span style={{marginLeft:10,color:'#475569',fontWeight:600}}>💰 {chuaCoTien(f._totalVND,f._totalKg,f._products,f._exchangeRate)||fv(f._totalVND/1e6)+'tr'} · 📦 {fv(f._totalKg)}kg</span>}
                           </div>
                           {f._requestNote&&<div style={{fontSize:'.65rem',color:'#854d0e',background:'#fef9c3',border:'1px solid #fde047',borderRadius:4,padding:'3px 7px',marginTop:3,fontStyle:'italic'}}>📝 {f._requestNote}</div>}
                           {/* Thanh tiến trình duyệt tuần tự */}
@@ -4431,7 +4397,7 @@ URL.revokeObjectURL(url);
                   <div key={d.id} style={{display:'flex',alignItems:'center',gap:10,background:paDangDung&&paDangDung.id===d.id?'#eff6ff':'#f8fafc',border:paDangDung&&paDangDung.id===d.id?'2px solid #2563eb':'1px solid #e2e8f0',borderRadius:7,padding:'9px 12px'}}>
                     <div style={{flex:1,minWidth:0}}>
                       <div style={{fontWeight:800,fontSize:'.82rem',color:'#0f172a'}}>{d.label}{paDangDung&&paDangDung.id===d.id&&<span style={{marginLeft:6,fontSize:'.58rem',fontWeight:900,background:'#2563eb',color:'#fff',borderRadius:10,padding:'1px 7px'}}>📌 ĐANG DÙNG Ở TAB NÀY{paDaChinh?' · đã chỉnh':''}</span>}</div>
-                      <div style={{fontSize:'.66rem',color:'#475569',fontWeight:600,marginTop:2}}><b className="mono" style={{color:'#1d4ed8'}}>🗓 {ngayGioPA(d.savedAt)}</b> ({tuoiPA(d.savedAt,nowTick)}) · {d.snapshot?fv(d.snapshot.totalKg)+'kg · '+fv((d.snapshot.totalVND||0)/1e6)+'tr':''}</div>
+                      <div style={{fontSize:'.66rem',color:'#475569',fontWeight:600,marginTop:2}}><b className="mono" style={{color:'#1d4ed8'}}>🗓 {ngayGioPA(d.savedAt)}</b> ({tuoiPA(d.savedAt,nowTick)}) · {d.snapshot?fv(d.snapshot.totalKg)+'kg · '+(chuaCoTien(d.snapshot.totalVND,d.snapshot.totalKg,d.products,d.inputs?.exchangeRate)||fv((d.snapshot.totalVND||0)/1e6)+'tr'):''}</div>
                     </div>
                     <button className="btn btn-purple btn-xs" onClick={()=>{if(d.inputs)setInputs(d.inputs);if(d.products)setProducts(d.products);if(Array.isArray(d.sellingPrices)&&d.sellingPrices.length>0)setSP(d.sellingPrices);if(d.cfMode)setCFMode(d.cfMode);if(d.cfManualWeek!=null)setCFManualWeek(d.cfManualWeek);setPaDangDung({nguon:'local',id:d.id,label:d.label,savedAt:d.savedAt||null,dau:null});setDraftModalOpen(false);setTab('main');alert('✓ Đã tải nháp "'+d.label+'"\n🗓 Lưu lúc: '+ngayGioPA(d.savedAt));}} style={{fontSize:'.65rem'}}>⬇ Tải</button>
                     <button className="btn-danger" onClick={()=>{const next=localDrafts.filter(x=>x.id!==d.id);setLocalDrafts(next);try{localStorage.setItem('pakd_local_drafts',JSON.stringify(next));}catch(e){}}} title="Xóa nháp này"><Ic.X/></button>

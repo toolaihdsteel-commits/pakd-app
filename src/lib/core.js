@@ -489,32 +489,48 @@ const calcMgmtGroups=(floorPriceData,groups,excludedSkus,poByKey,excludePOFloor)
 // ─────────────────────────────────────────────────────────────
 // OTHER CALCS
 // ─────────────────────────────────────────────────────────────
-const calcInvoice=(products,exRate)=>{const usd=products.reduce((s,p)=>s+(p.qtyKg/1000)*p.priceFC,0);return{invoiceUSD:usd,invoiceVND:usd*exRate};};
+// SỬA R20 — THIẾU SỐ ĐẦU VÀO: có khối lượng mà thiếu tỷ giá hoặc giá CIF thì tiền mua, giá về kho và mọi số suy ra
+// là "chưa tính được" = null. Trước đây tính như số 0: "GV BQ sau nhập" ra 52.973 thay vì 100.751, tiền mua ra 0 nên
+// báo đủ hạn mức. Giao diện PHẢI tự kiểm null (fv(null) ra "0") và nhắc đúng số còn thiếu bằng NHAC_THIEU.
+const NHAC_THIEU={tygia:'⚠ nhập tỷ giá',cif:'⚠ nhập giá CIF'};
+// Mã số còn thiếu của 1 dòng: 'tygia' | 'cif' | null. Thiếu cả hai → nhắc tỷ giá trước.
+const thieuDong=(p,inp)=>!(inp.exchangeRate>0)?'tygia':!(p.priceFC>0)?'cif':null;
+// Mã thiếu của cả lô. Dòng khối lượng 0 / trống (vừa bấm Thêm SKU) KHÔNG chặn cả lô.
+const thieuLo=(products,inp)=>{const ds=products.filter(p=>p.qtyKg>0).map(p=>thieuDong(p,inp));return ds.includes('tygia')?'tygia':ds.includes('cif')?'cif':null;};
+// Danh sách duyệt / nháp: chữ thay cho "0 tỷ" của phương án lưu lúc thiếu số; null = in số đã lưu như cũ
+const chuaCoTien=(totalVND,totalKg,products,tyGia)=>{
+  if(totalVND>0||!(totalKg>0)) return null;
+  const ma=!(tyGia>0)?'tygia':thieuLo(products||[],{exchangeRate:tyGia});
+  return ma==='tygia'?'chưa có tỷ giá':ma==='cif'?'chưa có giá CIF':null;
+};
+const calcInvoice=(products,exRate)=>{
+  if(products.some(p=>p.qtyKg>0&&!(p.priceFC>0))) return{invoiceUSD:null,invoiceVND:null};
+  const usd=products.reduce((s,p)=>s+((p.qtyKg||0)/1000)*(p.priceFC||0),0);
+  return{invoiceUSD:usd,invoiceVND:exRate>0?usd*exRate:null};
+};
 const calcLanded=(invoiceVND,totalKg,inp)=>{
+  if(invoiceVND==null) return{mgmt:null,tax:null,freight:Math.max(0,inp.freightTotal),proc:inp.processingCost*totalKg,landedVND:null,landedPerKg:null};
   const mgmt=invoiceVND*(inp.managementFee/100),tax=invoiceVND*(inp.importTax/100);
   const freight=Math.max(0,inp.freightTotal),proc=inp.processingCost*totalKg;
   const total=invoiceVND+mgmt+tax+freight+proc;
   return{mgmt,tax,freight,proc,landedVND:total,landedPerKg:totalKg>0?total/totalKg:0};
 };
 const calcFinance=(invoiceVND,land,totalKg,inp)=>{
+  if(invoiceVND==null) return{finVND:null,finPerKg:null};
   const days=inp.leadTime+inp.holdingTime;let fin=0;
   if(inp.paymentMethod==='TT') fin=(invoiceVND+land.tax+land.freight)*(inp.capitalCostPercent/100)*(days/365);
   else fin=invoiceVND*(inp.lcOpenFee/100)+invoiceVND*(inp.lcInterest/100)*(inp.lcDays/365)+(invoiceVND*inp.lcMargin/100+land.tax+land.freight)*(inp.capitalCostPercent/100)*(days/365);
   return{finVND:fin,finPerKg:totalKg>0?fin/totalKg:0};
 };
-// SỬA R20: lô mới CÓ giá CIF mà CHƯA có tỷ giá → giá về kho chưa tính được. Trước đây ra gần 0 rồi bị đem bình quân
-// với tồn kho, "GV BQ sau nhập" thấp sai (52.973 thay vì 100.751). Quy ước: số chưa tính được = null, giao diện
-// PHẢI tự kiểm null (fv(null) ra "0").
-const thieuTyGia=(p,inp)=>p.priceFC>0&&!(inp.exchangeRate>0);
 const calcProductBreakdown=(products,land,fin,totalKg,inp)=>products.map(p=>{
-  if(thieuTyGia(p,inp)) return{...p,invVND:null,landedRow:null,finRow:null,physPerKg:null,econPerKg:null};
+  if(thieuDong(p,inp)) return{...p,invVND:null,landedRow:null,finRow:null,physPerKg:null,econPerKg:null};
   const ratio=totalKg>0?p.qtyKg/totalKg:0;
   const invVND=(p.qtyKg/1000)*p.priceFC*inp.exchangeRate;
   const mgmt=invVND*(inp.managementFee/100),tax=invVND*(inp.importTax/100);
   const freight=land.freight*ratio,proc=inp.processingCost*p.qtyKg;
-  const finRow=fin.finVND*ratio,landedRow=invVND+mgmt+tax+freight+proc;
+  const finRow=fin.finVND==null?null:fin.finVND*ratio,landedRow=invVND+mgmt+tax+freight+proc;
   const physPerKg=p.qtyKg>0?landedRow/p.qtyKg:0;
-  return{...p,invVND,landedRow,finRow,physPerKg,econPerKg:physPerKg+(p.qtyKg>0?finRow/p.qtyKg:0)};
+  return{...p,invVND,landedRow,finRow,physPerKg,econPerKg:finRow==null?null:physPerKg+(p.qtyKg>0?finRow/p.qtyKg:0)};
 });
 const findSellPrice=(purchaseRow,sellingPrices)=>{
   const{alloy,temper,thickness,width,length,coating}=purchaseRow;const coat=coating||'KP';
@@ -581,10 +597,8 @@ const calcSkuBlend=(inventory,purchaseRows,sellingPrices,inputs,minStockMap,maxS
     const qtyTransit=transitRows.reduce((s,r)=>s+(parseFloat(r.qtyKg)||0),0);
     const qtyExisting=qtyStock+qtyTransit;
     // II.2 fix: GV BQ sau nhập dùng giá về kho thực (CIF*TG*(1+QL%)/1000)
-    const veKhoPerKg=p.priceFC>0&&inputs.exchangeRate>0
-      ?(p.priceFC*inputs.exchangeRate*(1+(inputs.managementFee||0)/100))/1000
-      :p.physPerKg||0;
-    const newRow={qtyKg:p.qtyKg,avgCost:veKhoPerKg};
+    const ma=thieuDong(p,inputs); // SỬA R20: thiếu tỷ giá / giá CIF → null, không lùi về physPerKg (chỉ còn cước)
+    const veKhoPerKg=ma?null:(p.priceFC*inputs.exchangeRate*(1+(inputs.managementFee||0)/100))/1000;
     const totalExistingValue=allExisting.reduce((s,r)=>s+(parseFloat(r.qtyKg)||0)*(parseFloat(r.avgCost)||0),0);
     const totalNewValue=p.qtyKg*veKhoPerKg;
     const qtyAfter=qtyExisting+p.qtyKg; // Đẩy lên trước
@@ -603,20 +617,25 @@ const calcSkuBlend=(inventory,purchaseRows,sellingPrices,inputs,minStockMap,maxS
     const minStock=minStockMap[k]||0;const maxStock=maxStockMap[k]||null;
     const available=qtyAfter;const stockRatio=minStock>0?available/minStock:999;
     const stockStatus=maxStock!==null&&available>maxStock?'OVER':stockRatio<0.8?'LOW':stockRatio>2?'EXCESS':'OK';
-    const kq={...p,skuKey:k,skuLbl:skuLabel(p),avgCurrent,avgStock,avgTransit,qtyStock,qtyTransit,qtyExisting,avgAfter,veKhoPerKg,qtyAfter,breakEven,custFin,sellPrice,hasSellPrice,realProfitPerKg,profitPct,grossProfitVND,isRisk,minStock,maxStock,available,stockRatio,stockStatus,thieuTyGia:false};
-    // SỬA R20: thiếu tỷ giá → mọi số suy ra từ giá về kho là "chưa tính được"; tồn, giá bán, Min/Max vẫn giữ
-    return thieuTyGia(p,inputs)?{...kq,thieuTyGia:true,veKhoPerKg:null,avgAfter:null,custFin:null,breakEven:null,realProfitPerKg:null,profitPct:null,grossProfitVND:null,isRisk:null}:kq;
+    const kq={...p,skuKey:k,skuLbl:skuLabel(p),avgCurrent,avgStock,avgTransit,qtyStock,qtyTransit,qtyExisting,avgAfter,veKhoPerKg,qtyAfter,breakEven,custFin,sellPrice,hasSellPrice,realProfitPerKg,profitPct,grossProfitVND,isRisk,minStock,maxStock,available,stockRatio,stockStatus,thieu:null};
+    // SỬA R20: thiếu số → mọi số suy ra từ giá về kho là "chưa tính được"; tồn, giá bán, Min/Max vẫn giữ.
+    // Dòng khối lượng 0 mà SKU có tồn: GV BQ sau nhập = GV hiện tại, không cần giá lô mới.
+    if(ma&&!(p.qtyKg===0&&qtyExisting>0)) return{...kq,thieu:ma,avgAfter:null,custFin:null,breakEven:null,realProfitPerKg:null,profitPct:null,grossProfitVND:null,isRisk:null};
+    // Dòng đủ số nhưng dòng KHÁC trong lô thiếu: CP TC cả lô chưa biết → hoà vốn, rủi ro chưa kết luận được
+    if(p.qtyKg>0&&p.finRow==null) return{...kq,breakEven:null,isRisk:null};
+    return kq;
   });
 };
-// Tổng hợp cả lô (tách từ useMemo `result` của App.jsx để kiểm được — SỬA R20). Chỉ cần 1 dòng thiếu tỷ giá
-// là các số tổng / BQ thành null: bình quân thiếu một dòng cũng sai như bình quân với giá 0.
+// Tổng hợp cả lô (tách từ useMemo `result` của App.jsx để kiểm được — SỬA R20). Chỉ cần 1 dòng có khối lượng thiếu
+// tỷ giá / giá CIF là các số tổng / BQ thành null: bình quân thiếu một dòng cũng sai như bình quân với giá 0.
 const calcTongPA=(rows,blends,inventory,fin,inputs)=>{
   const allInvRows=inventory.map(r=>({qtyKg:parseFloat(r.qtyKg)||0,avgCost:parseFloat(r.avgCost)||0}));
   const newPurchRows=rows.map(r=>({qtyKg:r.qtyKg,avgCost:r.physPerKg}));
   const globalAvgBefore=weightedAvg(allInvRows);
   const hasLowStock=blends.some(b=>b.stockStatus==='LOW');
   const allPriced=blends.every(b=>b.hasSellPrice);
-  if(blends.some(b=>b.thieuTyGia)) return{thieuTyGia:true,globalAvgBefore,globalAvgAfter:null,globalBreakEven:null,hasRisk:null,hasLowStock,rec:{txt:'⚠ NHẬP TỶ GIÁ',cls:'ty'},totalGrossProfit:null,totalQtyPriced:null,avgProfitPerKg:null,allPriced};
+  const thieu=thieuLo(blends,inputs);
+  if(thieu) return{thieu,globalAvgBefore,globalAvgAfter:null,globalBreakEven:null,hasRisk:null,hasLowStock,rec:{txt:NHAC_THIEU[thieu].toUpperCase(),cls:'ty'},totalGrossProfit:null,totalQtyPriced:null,avgProfitPerKg:null,allPriced};
   const globalAvgAfter=weightedAvg([...allInvRows,...newPurchRows]);
   let globalBreakEven=0;
   const totalBlendQty=blends.reduce((sum,b)=>sum+b.qtyAfter,0);
@@ -628,7 +647,7 @@ const calcTongPA=(rows,blends,inventory,fin,inputs)=>{
   const totalQtyPriced=blendsWithPrice.reduce((s,b)=>s+b.qtyKg,0);
   const avgProfitPerKg=totalQtyPriced>0?totalGrossProfit/totalQtyPriced:null;
   const rec=!hasRisk?(totalGrossProfit>0?{txt:'✓ NÊN MUA – CÓ LÃI',cls:'tg'}:{txt:'HÒA VỐN – CÂN NHẮC',cls:'tb'}):{txt:'⚠ RỦI RO – XEM LẠI',cls:'tr'};
-  return{thieuTyGia:false,globalAvgBefore,globalAvgAfter,globalBreakEven,hasRisk,hasLowStock,rec,totalGrossProfit,totalQtyPriced,avgProfitPerKg,allPriced};
+  return{thieu:null,globalAvgBefore,globalAvgAfter,globalBreakEven,hasRisk,hasLowStock,rec,totalGrossProfit,totalQtyPriced,avgProfitPerKg,allPriced};
 };
 const calcInventoryValue=(inventoryRows)=>inventoryRows.reduce((s,r)=>s+(parseFloat(r.qtyKg)||0)*(parseFloat(r.avgCost)||0),0);
 const calcAlloySummary=(inventory,finPerKg,inputs,purchaseRows)=>{
@@ -656,19 +675,19 @@ const calcAlloySummary=(inventory,finPerKg,inputs,purchaseRows)=>{
   const globalCoatedCostValue=inventory.filter(r=>(r.coating||'KP')==='1E').reduce((s,r)=>s+(parseFloat(r.qtyKg)||0)*(parseFloat(r.avgCost)||0),0);
   const globalPlainCostValue=inventory.filter(r=>(r.coating||'KP')!=='1E').reduce((s,r)=>s+(parseFloat(r.qtyKg)||0)*(parseFloat(r.avgCost)||0),0);
   const purchaseAlloyMap={};
-  (purchaseRows||[]).forEach(p=>{const a=p.alloy;if(!purchaseAlloyMap[a]) purchaseAlloyMap[a]={qtyKg:0,totalCost:0};purchaseAlloyMap[a].qtyKg+=p.qtyKg;if(p.physPerKg===null) purchaseAlloyMap[a].thieuTyGia=true;else purchaseAlloyMap[a].totalCost+=p.qtyKg*(p.physPerKg||0);}); // SỬA R20: null = thiếu tỷ giá, không cộng như giá 0
+  (purchaseRows||[]).forEach(p=>{const a=p.alloy;if(!purchaseAlloyMap[a]) purchaseAlloyMap[a]={qtyKg:0,totalCost:0};purchaseAlloyMap[a].qtyKg+=p.qtyKg;if(p.physPerKg===null&&p.qtyKg>0) purchaseAlloyMap[a].thieu=true;else purchaseAlloyMap[a].totalCost+=p.qtyKg*(p.physPerKg||0);}); // SỬA R20: null = thiếu số, không cộng như giá 0
   const alloyStats=Object.values(alloyMap).map(g=>{
     const avgBefore=g.totalKg>0?g.totalCostValue/g.totalKg:0;
     const pa=purchaseAlloyMap[g.alloy]||{qtyKg:0,totalCost:0};
     const totalAfterKg=g.totalKg+pa.qtyKg;const totalAfterValue=g.totalCostValue+pa.totalCost;
-    const avgAfter=pa.thieuTyGia?null:totalAfterKg>0?totalAfterValue/totalAfterKg:avgBefore;
+    const avgAfter=pa.thieu?null:totalAfterKg>0?totalAfterValue/totalAfterKg:avgBefore;
     const custFin=avgAfter*(inputs.lendingRate/100)*(inputs.customerCreditDays/365);
-    const breakEven=pa.thieuTyGia?null:avgAfter+(finPerKg||0)+custFin;
+    const breakEven=pa.thieu?null:avgAfter+(finPerKg||0)+custFin;
     return{alloy:g.alloy,totalKg:g.totalKg,totalCostValue:g.totalCostValue,coatedKg:g.coatedKg,plainKg:g.plainKg,coatedCostValue:g.coatedCostValue,plainCostValue:g.plainCostValue,avgBefore,avgAfter,breakEven};
   });
   const allPRows=Object.values(purchaseAlloyMap);
   const globalAfterKg=globalKg+allPRows.reduce((s,p)=>s+p.qtyKg,0);
-  const coThieu=allPRows.some(p=>p.thieuTyGia);
+  const coThieu=allPRows.some(p=>p.thieu);
   const globalAfterValue=coThieu?null:globalCostValue+allPRows.reduce((s,p)=>s+p.totalCost,0);
   const globalAvgAfter=coThieu?null:globalAfterKg>0?globalAfterValue/globalAfterKg:globalAvg;
   const globalBreakEven=coThieu?null:globalAvgAfter*(1+(inputs.businessRiskPercent||0)/100)+(finPerKg||0);
@@ -734,4 +753,4 @@ const defInputs={
   finCostPct: 1.5, // Được dùng như Chi phí Công Nợ (CN) trong mode fixed
 };
 
-export {tenNguoiCho,chuanMa,soHuuHan,timDongGia,khoaDongGia,sanTruocCuaNhom,giaNhapNhom,taoEffQ,skuCuaNhom,ALLOYS,PIN_SALT,hashPin,pinMatches,findByPin,COMBINING,DEFAULT_MGMT_GROUPS,GSHEET_CASHFLOW,GSHEET_FLOOR_HISTORY,GSHEET_INVENTORY,GSHEET_LIMITS,GSHEET_MINSTOCK,GSHEET_MONTHLY_REVENUE,GSHEET_PO,GSHEET_UPDATED_IMPORT,LENGTHS,TEMPERS,THICKS,WIDTHS,approvalProgress,calcAlloySummary,calcFinance,calcFloorForSku,calcFloorPricePerSku,calcInventoryValue,calcInvoice,calcLanded,calcLimitsWarnings,calcMgmtGroups,calcProductBreakdown,calcSkuBlend,calcTongPA,coatingFromGSheet,coatingShort,defInputs,defInventory,defLimits,defMinStock,defProducts,defSP,defUpdatedImport,expandWildcardProducts,fetchCsv,fetchText,filterLatestUIP,filterPrevWeekUIP,findSellPrice,findUpdatedImportPrice,fpct,fu,fv,groupBySku,normDim,normThick,parseCsv,parsePOData,parseVNDate,pn,poGet,poNum,sha256,skuKey,skuKeyNorm,skuLabel,stepOf,stripVN,uid,weightedAvg};
+export {NHAC_THIEU,thieuDong,thieuLo,chuaCoTien,tenNguoiCho,chuanMa,soHuuHan,timDongGia,khoaDongGia,sanTruocCuaNhom,giaNhapNhom,taoEffQ,skuCuaNhom,ALLOYS,PIN_SALT,hashPin,pinMatches,findByPin,COMBINING,DEFAULT_MGMT_GROUPS,GSHEET_CASHFLOW,GSHEET_FLOOR_HISTORY,GSHEET_INVENTORY,GSHEET_LIMITS,GSHEET_MINSTOCK,GSHEET_MONTHLY_REVENUE,GSHEET_PO,GSHEET_UPDATED_IMPORT,LENGTHS,TEMPERS,THICKS,WIDTHS,approvalProgress,calcAlloySummary,calcFinance,calcFloorForSku,calcFloorPricePerSku,calcInventoryValue,calcInvoice,calcLanded,calcLimitsWarnings,calcMgmtGroups,calcProductBreakdown,calcSkuBlend,calcTongPA,coatingFromGSheet,coatingShort,defInputs,defInventory,defLimits,defMinStock,defProducts,defSP,defUpdatedImport,expandWildcardProducts,fetchCsv,fetchText,filterLatestUIP,filterPrevWeekUIP,findSellPrice,findUpdatedImportPrice,fpct,fu,fv,groupBySku,normDim,normThick,parseCsv,parsePOData,parseVNDate,pn,poGet,poNum,sha256,skuKey,skuKeyNorm,skuLabel,stepOf,stripVN,uid,weightedAvg};

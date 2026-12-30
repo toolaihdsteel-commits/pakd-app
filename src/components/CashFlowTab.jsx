@@ -2,13 +2,19 @@ import React from 'react';
 const {useState,useEffect,useRef,useMemo,useCallback,Component}=React;
 import {getCurrentWeekLabel,matchWeekLabel} from '../lib/cashflow';
 import {CashFlowChart,Ic} from './ui';
-import {fu,fv} from '../lib/core';
+import {NHAC_THIEU,fu,fv,thieuDong} from '../lib/core';
 // ─── CASH FLOW TAB COMPONENT ─────────────────────────────────────────────
 const CashFlowTab=({result,inputs,cashFlowData,cfMode,setCFMode,cfManualWeek,setCFManualWeek,limitsData,syncGoogleSheet,dbStatus,ghVerified,bg1,bg2,border1,border2})=>{
-  const nhapNgoaiVal=result?(result.invoiceVND||0):0;
+  // SỬA R20: thiếu tỷ giá / giá CIF → tiền mua = null ("chưa tính được"), không phải 0. Trong JS null cộng trừ lại ra
+  // số, nên mọi phép tính với tiền mua phải đi qua coTien / cong / tru bên dưới.
+  const nhapNgoaiVal=result?result.invoiceVND:0;
+  const coTien=nhapNgoaiVal!=null;
+  const nhac=result?NHAC_THIEU[result.thieu]:null;
+  const cong=(a,b)=>b==null?null:a+b;
+  const tru=(a,b)=>b==null?null:a-b;
   const tongMuaVal=nhapNgoaiVal;
-  const vatVal=result?(result.invoiceVND*0.1):0;
-  const totalPayVal=tongMuaVal+vatVal;
+  const vatVal=coTien?nhapNgoaiVal*0.1:null;
+  const totalPayVal=coTien?tongMuaVal+vatVal:null;
   const autoWeek=getCurrentWeekLabel();
   const targetWeek=cfMode==='manual'&&cfManualWeek?cfManualWeek:autoWeek;
   const cfRow=cashFlowData.find(r=>matchWeekLabel(r.tuan,targetWeek));
@@ -25,18 +31,17 @@ const CashFlowTab=({result,inputs,cashFlowData,cfMode,setCFMode,cfManualWeek,set
   const planned_hmHD=cfRow?cfRow.hmHD||0:0;
   const planned_hmDD=cfRow?cfRow.hmDD||0:0;
   // Số dư SAU khi duyệt PA mua — SỬA (R8): PA là khoản chi THÊM, dùng tổng phải trả gồm VAT.
-  const balanceAfterBuy=cfRow?(planned_balance-totalPayVal):null;
+  const balanceAfterBuy=cfRow?tru(planned_balance,totalPayVal):null;
   // Đáy năm (số dư thấp nhất) để cảnh báo
   const minBalance=cashFlowData.length?Math.min(...cashFlowData.map(r=>r.balance!=null?r.balance:Infinity)):null;
-  const delta_nhapNgoai=nhapNgoaiVal-planned_nhapNgoai;
-  const delta_tong=tongMuaVal-planned_tong;
+  const delta_nhapNgoai=coTien?nhapNgoaiVal-planned_nhapNgoai:null;
   const tongThuKH=planned_thu;
-  const affordPct=tongThuKH>0?(tongMuaVal/tongThuKH*100):null;
+  const affordPct=coTien&&tongThuKH>0?(tongMuaVal/tongThuKH*100):null;
   const creditLimit=limitsData.length>0?limitsData[0]:null;
   const totalCreditMax=creditLimit?creditLimit.totalCreditMax:0;
   const actualAP=creditLimit?creditLimit.actualAccountsPayable:0;
-  const apAfter=actualAP+tongMuaVal;
-  const apOk=totalCreditMax>0?apAfter<=totalCreditMax:null;
+  const apAfter=cong(actualAP,tongMuaVal);
+  const apOk=coTien&&totalCreditMax>0?apAfter<=totalCreditMax:null;
   const allWeeks=[...new Set(cashFlowData.map(r=>r.tuan).filter(t=>t&&String(t).trim()!==''))];
   const fB=(v)=>{
     if(v==null) return '—';
@@ -95,7 +100,7 @@ const CashFlowTab=({result,inputs,cashFlowData,cfMode,setCFMode,cfManualWeek,set
             <div className="sh"><Ic.Ship/>Phương án mua – Giá trị thanh toán</div>
             <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:8,marginBottom:10}}>
               {[
-                {l:'Giá trị hóa đơn (trước VAT)',v:fB(nhapNgoaiVal),sub:fu(result.invoiceUSD||0)+' USD',c:'#1d4ed8'},
+                {l:'Giá trị hóa đơn (trước VAT)',v:coTien?fB(nhapNgoaiVal):nhac,sub:result.invoiceUSD==null?null:fu(result.invoiceUSD)+' USD',c:'#1d4ed8'},
                 {l:'Khối lượng',v:fv(result.totalKg)+' kg',sub:(result.totalKg/1000).toFixed(2)+' tấn',c:'#0369a1'},
                 {l:'VAT (10%)',v:fB(vatVal),c:'#475569'},
                 {l:'Tổng cần thanh toán',v:fB(totalPayVal),sub:'Bao gồm VAT',c:'#7c3aed'},
@@ -114,8 +119,8 @@ const CashFlowTab=({result,inputs,cashFlowData,cfMode,setCFMode,cfManualWeek,set
                   <tr key={i}>
                     <td><div style={{fontWeight:700}}>{r.alloy} {r.temper}</div><div style={{fontSize:'.6rem',color:'#64748b'}}>{r.thickness}×{r.width}×{r.length}</div></td>
                     <td className="mono" style={{textAlign:'right',fontWeight:700}}>{fv(r.qtyKg)}</td>
-                    <td className="mono" style={{textAlign:'right',color:'#0369a1',fontWeight:700}}>{fu(r.priceFC||0)}</td>
-                    <td className="mono" style={{textAlign:'right',color:'#1d4ed8',fontWeight:800}}>{fB((r.qtyKg/1000)*(r.priceFC||0)*(inputs.exchangeRate||26000))}</td>
+                    <td className="mono" style={{textAlign:'right',color:'#0369a1',fontWeight:700}}>{r.priceFC>0?fu(r.priceFC):'—'}</td>
+                    <td className="mono" style={{textAlign:'right',color:'#1d4ed8',fontWeight:800}}>{thieuDong(r,inputs)?(r.qtyKg>0?<span style={{color:'#b45309',fontSize:'.66rem'}}>{NHAC_THIEU[thieuDong(r,inputs)]}</span>:'—'):fB((r.qtyKg/1000)*r.priceFC*inputs.exchangeRate)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -129,14 +134,14 @@ const CashFlowTab=({result,inputs,cashFlowData,cfMode,setCFMode,cfManualWeek,set
                   {[
                     {l:'Tổng hạn mức',v:fB(totalCreditMax),c:'#1d4ed8'},
                     {l:'CN hiện tại',v:fB(actualAP),c:'#475569'},
-                    {l:'CN sau khi mua',v:fB(apAfter),c:apOk===false?'#dc2626':'#16a34a'},
+                    {l:'CN sau khi mua',v:fB(apAfter),c:!coTien?'#94a3b8':apOk===false?'#dc2626':'#16a34a'},
                   ].map((x,i)=><div key={i} className="kpi" style={{borderColor:x.c,borderLeftWidth:3,padding:'8px 10px'}}><div className="kpi-l">{x.l}</div><div className="kpi-v" style={{color:x.c,fontSize:'.88rem'}}>{x.v}</div></div>)}
                 </div>
                 <div style={{background:apOk===false?'#fee2e2':apOk===true?'#dcfce7':'#f1f5f9',border:'1px solid '+(apOk===false?'#fca5a5':apOk===true?'#86efac':'#cbd5e1'),borderRadius:6,padding:'7px 12px',fontSize:'.75rem',fontWeight:700,color:apOk===false?'#991b1b':apOk===true?'#14532d':'#334155'}}>
                   {apOk===false?'⚠ VƯỢT HẠN MỨC – thiếu '+fB(apAfter-totalCreditMax)
-                    :apOk===true?'✓ Còn dư '+fB(totalCreditMax-apAfter):'Không có dữ liệu hạn mức'}
+                    :apOk===true?'✓ Còn dư '+fB(totalCreditMax-apAfter):!coTien?nhac+' — chưa tính được công nợ sau khi mua':'Không có dữ liệu hạn mức'}
                 </div>
-                {totalCreditMax>0&&<div>
+                {coTien&&totalCreditMax>0&&<div>
                   <div style={{fontSize:'.62rem',color:'#475569',fontWeight:700,marginBottom:2}}>Đã dùng: {(apAfter/totalCreditMax*100).toFixed(1)}%</div>
                   <div className="stock-bar"><div className="stock-bar-fill" style={{width:Math.min(100,apAfter/totalCreditMax*100)+'%',background:apOk===false?'#dc2626':apAfter/totalCreditMax>0.85?'#f59e0b':'#16a34a'}}/></div>
                 </div>}
@@ -163,11 +168,11 @@ const CashFlowTab=({result,inputs,cashFlowData,cfMode,setCFMode,cfManualWeek,set
               </div>
               {/* SỬA (R8): Bảng 3 cột KH | + PA mua | = Tổng sau duyệt — logic tài chính cho người duyệt */}
               {(()=>{
-                const tongChiAfter=planned_tong+totalPayVal;          // chi tuần sau khi thêm PA (gồm VAT)
-                const rongAfter=planned_rong-totalPayVal;             // ròng Thu−Chi sau PA
-                const finalLimit=planned_balance-totalPayVal;         // TỔNG HẠN MỨC sau khi duyệt PA này
+                const tongChiAfter=cong(planned_tong,totalPayVal);          // chi tuần sau khi thêm PA (gồm VAT)
+                const rongAfter=tru(planned_rong,totalPayVal);             // ròng Thu−Chi sau PA
+                const finalLimit=tru(planned_balance,totalPayVal);         // TỔNG HẠN MỨC sau khi duyệt PA này
                 const rows=[
-                  {l:'🛒 Nhập ngoại (HĐ+ĐĐ)',kh:planned_nhapNgoai,pa:nhapNgoaiVal,tong:planned_nhapNgoai+nhapNgoaiVal},
+                  {l:'🛒 Nhập ngoại (HĐ+ĐĐ)',kh:planned_nhapNgoai,pa:nhapNgoaiVal,tong:cong(planned_nhapNgoai,nhapNgoaiVal)},
                   {l:'🏭 Mua & trả nợ nội',kh:planned_muaNoi,pa:null,tong:planned_muaNoi},
                   {l:'📋 Chi khác (theo KH)',kh:planned_chiKhac,pa:null,tong:planned_chiKhac,muted:true},
                   {l:'🧾 VAT 10% (của PA mua)',kh:null,pa:vatVal,tong:null,muted:true},
@@ -175,10 +180,10 @@ const CashFlowTab=({result,inputs,cashFlowData,cfMode,setCFMode,cfManualWeek,set
                   {l:'💵 Thu công nợ',kh:planned_thuCN,pa:null,tong:planned_thuCN},
                   {l:'📈 Thu theo KH bán',kh:planned_dtTM,pa:null,tong:planned_dtTM},
                   {l:'💰 TỔNG THU KH',kh:planned_thu,pa:null,tong:planned_thu,bold:true},
-                  {l:'➖ Chênh lệch Thu−Chi tuần',kh:planned_rong,pa:-totalPayVal,tong:rongAfter,signed:true},
+                  {l:'➖ Chênh lệch Thu−Chi tuần',kh:planned_rong,pa:tru(0,totalPayVal),tong:rongAfter,signed:true},
                   {l:'   ↳ Hạn mức HĐ',kh:planned_hmHD,pa:null,tong:null,muted:true,signedKh:true},
                   {l:'   ↳ Hạn mức ĐĐ',kh:planned_hmDD,pa:null,tong:null,muted:true,signedKh:true},
-                  {l:'⚖️ TỔNG HẠN MỨC',kh:planned_balance,pa:-totalPayVal,tong:finalLimit,signed:true,bold:true,hl:true},
+                  {l:'⚖️ TỔNG HẠN MỨC',kh:planned_balance,pa:tru(0,totalPayVal),tong:finalLimit,signed:true,bold:true,hl:true},
                 ];
                 return(<>
                 <table className="tbl">
@@ -208,6 +213,12 @@ const CashFlowTab=({result,inputs,cashFlowData,cfMode,setCFMode,cfManualWeek,set
                   </tbody>
                 </table>
                 {/* HỘP KẾT LUẬN cho người duyệt */}
+                {!coTien?(
+                <div style={{background:'#fffbeb',border:'2px solid #fcd34d',borderRadius:8,padding:'11px 14px',marginTop:4}}>
+                  <div style={{fontSize:'.84rem',fontWeight:900,color:'#92400e',marginBottom:5}}>{nhac} — chưa tính được hạn mức sau khi duyệt PA này</div>
+                  <div style={{fontSize:'.7rem',fontWeight:700,color:'#475569'}}>Hạn mức tuần (KH): <strong style={{color:planned_balance<0?'#dc2626':'#16a34a'}}>{fB(planned_balance)}</strong></div>
+                </div>
+                ):(
                 <div style={{background:finalLimit<0?'#fef2f2':'#f0fdf4',border:'2px solid '+(finalLimit<0?'#fca5a5':'#86efac'),borderRadius:8,padding:'11px 14px',marginTop:4}}>
                   <div style={{fontSize:'.84rem',fontWeight:900,color:finalLimit<0?'#991b1b':'#14532d',marginBottom:5}}>
                     {finalLimit<0?`🔴 Sau khi duyệt PA này, tuần ${targetWeek} HỤT DÒNG ${fB(Math.abs(finalLimit))}`:`✅ Sau khi duyệt PA này, tuần ${targetWeek} vẫn DƯ DÒNG ${fB(finalLimit)}`}
@@ -237,6 +248,7 @@ const CashFlowTab=({result,inputs,cashFlowData,cfMode,setCFMode,cfManualWeek,set
                   })()}
                   {affordPct!=null&&<div style={{fontSize:'.64rem',color:'#64748b',fontWeight:600,marginTop:6}}>💡 PA mua (gồm VAT) chiếm <strong style={{color:affordPct>100?'#dc2626':affordPct>80?'#b45309':'#15803d'}}>{((totalPayVal/(tongThuKH||1))*100).toFixed(1)}%</strong> tổng thu KH tuần ({fB(tongThuKH)}).</div>}
                 </div>
+                )}
                 </>);
               })()}
             </div>
@@ -301,8 +313,9 @@ const CashFlowTab=({result,inputs,cashFlowData,cfMode,setCFMode,cfManualWeek,set
         <div style={{fontWeight:900,fontSize:'.75rem',color:'#1e40af',marginBottom:6}}>💡 Nhận xét</div>
         <div style={{display:'flex',flexDirection:'column',gap:4,fontSize:'.73rem',fontWeight:600,color:'#1e3a8a'}}>
           {cashFlowData.length===0&&<div>• ⚠ Chưa sync dữ liệu KH dòng tiền – nhấn <strong>Sync CF</strong> để tải từ GSheet</div>}
-          {cfRow&&delta_nhapNgoai>0&&<div>• ⚠ Nhập ngoại vượt KH <strong>{fB(delta_nhapNgoai)}</strong> – cân nhắc dời sang tuần khác</div>}
-          {cfRow&&delta_nhapNgoai<=0&&<div>• ✓ Nhập ngoại nằm trong KH (KH: {fB(planned_nhapNgoai)} · PA: {fB(nhapNgoaiVal)})</div>}
+          {!coTien&&<div>• {nhac} trong tab PAKD Mua để tính tiền mua và hạn mức sau khi mua</div>}
+          {cfRow&&coTien&&delta_nhapNgoai>0&&<div>• ⚠ Nhập ngoại vượt KH <strong>{fB(delta_nhapNgoai)}</strong> – cân nhắc dời sang tuần khác</div>}
+          {cfRow&&coTien&&delta_nhapNgoai<=0&&<div>• ✓ Nhập ngoại nằm trong KH (KH: {fB(planned_nhapNgoai)} · PA: {fB(nhapNgoaiVal)})</div>}
           {cfRow&&<div>• ⚖️ Tổng hạn mức {targetWeek}: <strong style={{color:planned_balance<0?'#dc2626':'#16a34a'}}>{fB(planned_balance)}</strong> {planned_balance<0?<span style={{color:'#b45309'}}>(🔴 tuần HỤT dòng – cần đẩy bán & thu hồi công nợ)</span>:<span style={{color:'#15803d'}}>(✓ dư dòng)</span>}</div>}
           {cfRow&&balanceAfterBuy!=null&&<div>• 🛒 Nếu lấy cont này vào {targetWeek}, hạn mức còn <strong style={{color:balanceAfterBuy<0?'#dc2626':balanceAfterBuy<2e9?'#f59e0b':'#16a34a'}}>{fB(balanceAfterBuy)}</strong>{balanceAfterBuy<0?' – 🔴 VỠ KẾ HOẠCH: phải đẩy thu hồi công nợ + bán hàng, hoặc giãn cont sang tuần khác':balanceAfterBuy<2e9?' – ⚠️ hạn mức mỏng, thận trọng':' – ✓ đủ nguồn lực lấy hàng'}</div>}
           {cfRow&&minBalance!=null&&planned_balance<=minBalance*1.05&&<div>• 🔴 {targetWeek} là vùng <strong>hụt sâu nhất</strong> – tuần căng nhất, ưu tiên thu hồi công nợ + đẩy bán trước khi nhận cont</div>}

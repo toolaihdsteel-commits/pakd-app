@@ -1,15 +1,15 @@
 import React from 'react';
 const {useState,useEffect,useRef,useMemo}=React;
 import {taiChart} from '../lib/napcham';
-import {fu,fv,parseVNDate} from '../lib/core';
+import {NHAC_THIEU,fu,fv,parseVNDate,thieuLo} from '../lib/core';
 import {Ic} from './ui';
 import {gopTheoNgay,locPhienSMM,thongKeSMM,sma30TheoPhien,ngayGiaSMM,doCuGia,nhanNgay,tyGiaHien} from '../lib/giathitruong';
 
-// 4 ô số của một phương án đã lưu (BQ sau nhập, lãi/kg, tổng lãi, rủi ro). SỬA R20: null = lưu lúc chưa có tỷ giá,
+// 4 ô số của một phương án đã lưu (BQ sau nhập, lãi/kg, tổng lãi, rủi ro). SỬA R20: null = lưu lúc thiếu tỷ giá / giá CIF,
 // KHÔNG được hiện thành 0 hay "An toàn" — tách ra để kiểm được bằng tools/kiem-gvbq.mjs
 export const OSoPhuongAn=({s})=>(
   <>
-    <td className="mono" style={{textAlign:'right',paddingRight:9,color:'#1d4ed8',fontWeight:800}}>{s.globalAvgAfter===null?<span style={{color:'#b45309',fontSize:'.68rem',fontStyle:'italic'}}>⚠ nhập tỷ giá</span>:fv(s.globalAvgAfter)}</td>
+    <td className="mono" style={{textAlign:'right',paddingRight:9,color:'#1d4ed8',fontWeight:800}}>{s.globalAvgAfter===null?<span style={{color:'#b45309',fontSize:'.68rem',fontStyle:'italic'}}>{NHAC_THIEU[thieuLo(s.products||[],s.inputs||{})]||NHAC_THIEU.tygia}</span>:fv(s.globalAvgAfter)}</td>
     <td className="mono" style={{textAlign:'right',paddingRight:9,fontWeight:800,color:s.avgProfitPerKg!=null?(s.avgProfitPerKg>=0?'#15803d':'#dc2626'):'#94a3b8'}}>
       {s.avgProfitPerKg!=null?(s.avgProfitPerKg>=0?'+':'')+fv(s.avgProfitPerKg):'—'}
     </td>
@@ -335,7 +335,7 @@ export const MarketTab=({
                     <div style={{fontSize:'.67rem',color:'#64748b',marginTop:1,fontWeight:600}}>{s.date}{s.time?` · ${s.time}`:''}</div>
                   </td>
                   <td className="mono" style={{textAlign:'right',paddingRight:9,color:'#15803d',fontWeight:700}}>{fv(s.totalKg)}</td>
-                  <td className="mono" style={{textAlign:'right',paddingRight:9,color:'#b45309',fontWeight:700}}>{fu(s.invoiceUSD)}</td>
+                  <td className="mono" style={{textAlign:'right',paddingRight:9,color:'#b45309',fontWeight:700}}>{s.invoiceUSD===null?'—':fu(s.invoiceUSD)}</td>
                   <td className="mono" style={{textAlign:'right',paddingRight:9,color:'#475569',fontWeight:700}}>{fv(s.globalAvgBefore)}</td>
                   <OSoPhuongAn s={s}/>
                   <td style={{textAlign:'center'}}>
