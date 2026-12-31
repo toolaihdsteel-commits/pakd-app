@@ -186,7 +186,7 @@ const CashFlowTab=({result,inputs,cashFlowData,cfMode,setCFMode,cfManualWeek,set
                   {l:'⚖️ TỔNG HẠN MỨC',kh:planned_balance,pa:tru(0,totalPayVal),tong:finalLimit,signed:true,bold:true,hl:true},
                 ];
                 return(<>
-                <table className="tbl">
+                <table className="tbl cf-sosanh">
                   <thead>
                     <tr>
                       <th style={{textAlign:'left',width:'34%'}}>Chỉ tiêu</th>

@@ -194,6 +194,12 @@ select.inp option{background:#ffffff;}
   .is-mobile .grid-kpi{grid-template-columns:repeat(2,1fr) !important;}
   .is-mobile .grid-kpi>*{min-width:0;}
   .is-mobile .grid-2col{grid-template-columns:1fr !important;}
+  /* SỬA R21: ô lưới mặc định min-width:auto → bảng nowrap bên trong đẩy cả cột thẻ rộng hơn màn hình (tab Dòng Tiền) */
+  .is-mobile .grid-2col>*{min-width:0;}
+  /* Bảng so sánh KH dòng tiền: tên chỉ tiêu + tiêu đề xuống dòng để đủ 4 cột trong màn; hẹp hơn 360px thì vuốt ngang. KHÔNG ghim cột tên: nó che chữ số đầu của cột KH (6.25 tỷ → 25 tỷ) */
+  .is-mobile .cf-sosanh th,.is-mobile .cf-sosanh td:first-child{white-space:normal;}
+  .is-mobile .cf-sosanh th{padding:6px 4px;letter-spacing:0;}
+  .is-mobile .cf-sosanh td{padding-left:2px;padding-right:4px !important;}
   .is-mobile [style*="repeat(3"],.is-mobile [style*="repeat(4"],.is-mobile [style*="repeat(5"],.is-mobile [style*="repeat(6"]{grid-template-columns:repeat(2,1fr) !important;}
   .is-mobile .kpi-v{overflow-wrap:anywhere;}
 
